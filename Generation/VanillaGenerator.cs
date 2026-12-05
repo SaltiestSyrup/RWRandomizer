@@ -38,7 +38,7 @@ namespace RainWorldRandomizer.Generation
 
         // Using inferior System.Random because it's instanced rather than static.
         // UnityEngine.Random doesn't play well with threads
-        private Random randomState = new(options.useSeed
+        private Random randomState = new(options.seed != ""
             ? options.seed.GetHashCode()
             : UnityEngine.Random.Range(0, int.MaxValue));
 

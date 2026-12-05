@@ -125,14 +125,9 @@ namespace RainWorldRandomizer
         #endregion
 
         // Base
-        public static bool UseSetSeed
-        {
-            get { return LoadedOptions.useSeed; }
-        }
-
         public static string SetSeed
         {
-            get { return UseSetSeed ? LoadedOptions.seed : ""; }
+            get { return LoadedOptions.seed; }
         }
 
         public static bool UseSandboxTokenChecks
@@ -339,7 +334,6 @@ namespace RainWorldRandomizer
 
     public struct OptionStruct()
     {
-        public bool useSeed = false;
         public string seed = "";
 
         public bool useSandboxTokenChecks = true;
