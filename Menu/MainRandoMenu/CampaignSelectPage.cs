@@ -20,10 +20,11 @@ public sealed class CampaignSelectPage : PositionedMenuObject
 
     public CampaignSelectPage(RWMenu menu, MenuObject owner, Vector2 pos) : base(menu, owner, pos)
     {
+        Vector2 anchors = new(Custom.GetScreenOffsets()[0], Custom.GetScreenOffsets()[1]);
         Vector2 screenSize = menu.manager.rainWorld.screenSize;
 
         // Title
-        pageTitlePos = new Vector2(screenSize.x / 2, screenSize.y - 80f);
+        pageTitlePos = new Vector2(anchors.x + screenSize.x / 2, screenSize.y - 80f);
         pageTitle = new FSprite("illustrations/randomizerpage");
         pageTitle.SetAnchor(0.5f, 0f);
         pageTitle.x = pageTitlePos.x;
@@ -32,7 +33,7 @@ public sealed class CampaignSelectPage : PositionedMenuObject
         Container.AddChild(pageTitle);
 
         slotSelector = new SlotSelector(menu, this, default);
-        slotSelector.pos = new Vector2(screenSize.x / 2 - slotSelector.size.x / 2, 50f);
+        slotSelector.pos = new Vector2(anchors.x + screenSize.x / 2 - slotSelector.size.x / 2, 50f);
         subObjects.Add(slotSelector);
 
         newGameButton = new SimpleButton(menu, this, menu.Translate("NEW GAME"), "NEW_GAME",

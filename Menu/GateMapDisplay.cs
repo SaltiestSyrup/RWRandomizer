@@ -34,6 +34,7 @@ namespace RainWorldRandomizer.Menu
         private CheckIconContainer checkIconContainer;
 
         // Vars
+        public bool inputDisabled;
         private List<LocationInfo> locationInfos;
         private Node highlightedNode;
         private bool highlightLocked;
@@ -162,8 +163,13 @@ namespace RainWorldRandomizer.Menu
         public override void Update()
         {
             base.Update();
+
+            // So incredibly hacky, but we need to stop input when spoiler menu is active 
+            inputDisabled = MenuHooks.SpoilerMenu != null;
+            
             if (MouseOver
                 && !highlightLocked
+                && !inputDisabled
                 && nodes.FirstOrDefault(x => x.Value.MouseOver) is { Key: string, Value: Node node })
             {
                 SetHighlightedRegion(node);
@@ -173,7 +179,7 @@ namespace RainWorldRandomizer.Menu
         public override void Singal(MenuObject sender, string message)
         {
             base.Singal(sender, message);
-            if (message.Equals("NODE_TOGGLE_HIGHLIGHT"))
+            if (message.Equals("NODE_TOGGLE_HIGHLIGHT") && !inputDisabled)
             {
                 if (highlightLocked && ((sender as Node)?.current ?? false))
                 {

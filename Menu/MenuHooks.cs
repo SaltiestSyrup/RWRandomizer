@@ -100,8 +100,7 @@ namespace RainWorldRandomizer.Menu
             
             Vector2 screenSize = manager.rainWorld.screenSize;
 
-            float xOffset = 120f;
-            xOffset += (1366f - screenSize.x) / 2f;
+            float xOffset = screenSize.x > 1280 ? 120f : 40f;
             
             // AP Menus
             if (Plugin.RandoManager is ManagerArchipelago)

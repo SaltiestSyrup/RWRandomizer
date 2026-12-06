@@ -6,6 +6,7 @@ using Menu.Remix;
 using Menu.Remix.MixedUI;
 using Menu.Remix.MixedUI.ValueTypes;
 using MonoMod.Utils;
+using RWCustom;
 using UnityEngine;
 using RWMenu = Menu.Menu;
 
@@ -42,7 +43,7 @@ public class OptionsDialog : Dialog, SelectOneButton.SelectOneButtonOwner
         this.slugcat = slugcat;
         this.usingDownpour = usingDownpour;
         this.usingWatcher = usingWatcher;
-        Vector2 centerScreen = manager.rainWorld.screenSize / 2f;
+        Vector2 centerScreen = new Vector2(Custom.GetScreenOffsets()[0], 0f) + manager.rainWorld.screenSize / 2f;
         size = new Vector2(800f, 500f);
 
         darkSprite.alpha = 0.8f;

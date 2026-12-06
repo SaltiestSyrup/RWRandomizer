@@ -1,4 +1,5 @@
 using Menu;
+using RWCustom;
 using UnityEngine;
 using RWMenu = Menu.Menu;
 
@@ -21,7 +22,9 @@ public class CreateNewGamePage : PositionedMenuObject, SelectOneButton.SelectOne
 
     public CreateNewGamePage(RWMenu menu, MenuObject owner, Vector2 pos) : base(menu, owner, pos)
     {
-        screenCenter = new Vector2(menu.manager.rainWorld.screenSize.x / 2f, menu.manager.rainWorld.screenSize.y / 2);
+        Vector2 anchors = new(Custom.GetScreenOffsets()[0], Custom.GetScreenOffsets()[1]);
+        screenCenter = new Vector2(anchors.x + menu.manager.rainWorld.screenSize.x / 2f, 
+            menu.manager.rainWorld.screenSize.y / 2);
 
         modeLabel = new MenuLabel(menu, this, menu.Translate("CHOOSE A MODE"),
             new Vector2(screenCenter.x, menu.manager.rainWorld.screenSize.y - 60f),
@@ -93,12 +96,12 @@ public class CreateNewGamePage : PositionedMenuObject, SelectOneButton.SelectOne
     public override void GrafUpdate(float timeStacker)
     {
         base.GrafUpdate(timeStacker);
-        modeSeparatorLeft.x = Mathf.Lerp(owner.page.lastPos.x, owner.page.lastPos.x, timeStacker) +
-                              menu.manager.rainWorld.screenSize.x / 2;
-        modeSeparatorLeft.y = Mathf.Lerp(owner.page.lastPos.y, owner.page.lastPos.y, timeStacker) +
+        modeSeparatorLeft.x = Mathf.Lerp(owner.page.lastPos.x, owner.page.lastPos.x, timeStacker) + 
+                              Custom.GetScreenOffsets()[0] + menu.manager.rainWorld.screenSize.x / 2;
+        modeSeparatorLeft.y = Mathf.Lerp(owner.page.lastPos.y, owner.page.lastPos.y, timeStacker) + 
             modeButtons[0].pos.y - 40f;
         modeSeparatorRight.x = Mathf.Lerp(owner.page.lastPos.x, owner.page.lastPos.x, timeStacker) +
-                               menu.manager.rainWorld.screenSize.x / 2;
+                               Custom.GetScreenOffsets()[0] + menu.manager.rainWorld.screenSize.x / 2;
         modeSeparatorRight.y = Mathf.Lerp(owner.page.lastPos.y, owner.page.lastPos.y, timeStacker) +
             modeButtons[0].pos.y - 40f;
     }

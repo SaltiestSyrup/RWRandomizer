@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Menu;
+using RWCustom;
 using UnityEngine;
 using RWMenu = Menu.Menu;
 
@@ -63,7 +64,8 @@ public class NewArchipelagoGameTab(RWMenu menu, MenuObject owner, Vector2 pos) :
     private void StartAsyncConnection()
     {
         establishConnectionDialog = new DialogBoxAsyncWait(menu, page, "Connecting to server...", 
-            new Vector2(menu.manager.rainWorld.screenSize.x / 2 - 125f, menu.manager.rainWorld.screenSize.y / 2 - 75f), 
+            new Vector2(Custom.GetScreenOffsets()[0] + menu.manager.rainWorld.screenSize.x / 2 - 125f, 
+                menu.manager.rainWorld.screenSize.y / 2 - 75f), 
             new Vector2(250f, 150f))
         { loadingSpinner = { animSpeed = 0.5f } };
         page.subObjects.Add(establishConnectionDialog);

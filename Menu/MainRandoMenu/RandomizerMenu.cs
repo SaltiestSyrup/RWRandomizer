@@ -94,7 +94,7 @@ public class RandomizerMenu : RWMenu
         if (ModManager.JollyCoop)
         {
             toggleJollyButton = new SimpleButton(this, pages[1], Translate("SHOW"), "JOLLY_CONFIG",
-                new Vector2( manager.rainWorld.options.ScreenSize.x - 160f,  manager.rainWorld.options.ScreenSize.y - 100f),
+                new Vector2(manager.rainWorld.options.ScreenSize.x - 160f,  manager.rainWorld.options.ScreenSize.y - 100f),
                 new Vector2(110f, 30f));
             pages[1].subObjects.Add(toggleJollyButton);
             jollyMainLabel = new MenuLabel(this, pages[1], Translate("JOLLY COOP"),
@@ -224,8 +224,8 @@ public class RandomizerMenu : RWMenu
         }
 
         if (!pagesMoving) PlaySound(SoundID.MENU_Checkbox_Check);
-        exitButton.pos = exitButtonPos - exitButton.page.pos;
-        exitButton.lastPos = exitButtonPos - exitButton.page.lastPos;
+        exitButton.pos = exitButtonPos - exitButton.page.pos - new Vector2(anchors.x, 0f);
+        exitButton.lastPos = exitButtonPos - exitButton.page.lastPos - new Vector2(anchors.x, 0f);
     }
 
     private void MovePage(bool moveLeft)

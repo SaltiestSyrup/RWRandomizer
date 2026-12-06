@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using Menu;
 using RainWorldRandomizer.Generation;
 using RainWorldRandomizer.SaveData;
+using RWCustom;
 using UnityEngine;
 using RWMenu = Menu.Menu;
 
@@ -181,7 +182,7 @@ public class NewStandaloneGameTab : PositionedMenuObject
         }
 
         generationWaitDialog = new DialogBoxAsyncWait(menu, page, "Generating...",
-                new Vector2(menu.manager.rainWorld.screenSize.x / 2 - 125f,
+                new Vector2(Custom.GetScreenOffsets()[0] + menu.manager.rainWorld.screenSize.x / 2 - 125f,
                     menu.manager.rainWorld.screenSize.y / 2 - 75f),
                 new Vector2(250f, 150f))
             { loadingSpinner = { animSpeed = 0.5f } };

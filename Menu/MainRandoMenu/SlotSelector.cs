@@ -13,7 +13,8 @@ namespace RainWorldRandomizer.Menu;
 public sealed class SlotSelector : ScrollingMenu
 {
     public SlotSelector(RWMenu menu, MenuObject owner, Vector2 pos)
-        : base(menu, owner, pos, menu.manager.rainWorld.screenSize * new Vector2(0.55f, 0.75f))
+        : base(menu, owner, pos, 
+            Vector2.Max(new Vector2(700f, 0f), menu.manager.rainWorld.screenSize * new Vector2(0.55f, 0.75f)))
     {
         entryWidth = 0.95f * size.x;
         entryHeight = 0.22f * size.y;
