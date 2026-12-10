@@ -3,6 +3,8 @@ using MonoMod.Cil;
 using MoreSlugcats;
 using System;
 using System.Reflection;
+using RWCustom;
+using UnityEngine;
 
 namespace RainWorldRandomizer
 {
@@ -19,6 +21,7 @@ namespace RainWorldRandomizer
             On.SLOracleBehaviorHasMark.SpecialEvent += OnMoonSpecialEvent;
             On.HUD.DialogBox.NewMessage_string_float_float_int += DialogueAddMessage;
             On.SLOrcacleState.FromString += SLOrcacleStateOnFromString;
+            On.Oracle.SetUpSwarmers += OracleOnSetUpSwarmers;
 
             try
             {
@@ -50,6 +53,7 @@ namespace RainWorldRandomizer
             On.SLOracleBehaviorHasMark.SpecialEvent -= OnMoonSpecialEvent;
             On.HUD.DialogBox.NewMessage_string_float_float_int -= DialogueAddMessage;
             On.SLOrcacleState.FromString -= SLOrcacleStateOnFromString;
+            On.Oracle.SetUpSwarmers -= OracleOnSetUpSwarmers;
 
             IL.SSOracleBehavior.Update -= SSOracleBehaviorUpdateIL;
             IL.SSOracleBehavior.SSOracleMeetWhite.Update -= PebblesMeetWhiteUpdateIL;
@@ -505,6 +509,25 @@ namespace RainWorldRandomizer
             {
                 return nextAction == SSOracleBehavior.Action.ThrowOut_KillOnSight 
                        && Plugin.RandomizerActive && Plugin.RandoManager.GivenRobo;
+            }
+        }
+        
+        private static void OracleOnSetUpSwarmers(On.Oracle.orig_SetUpSwarmers orig, Oracle self)
+        {
+            orig(self);
+
+            if (Plugin.RandomizerActive && self.glowers == 0)
+            {
+                // Copied from the function this is hooking, minus the adding to LttM's swarmer list
+                Vector2 vector = self.oracleBehavior.OracleGetToPos + new Vector2(0f, 100f) + Custom.RNV() * (UnityEngine.Random.value * 50f);
+                SLOracleSwarmer sloracleSwarmer = new SLOracleSwarmer(new AbstractPhysicalObject(self.room.world, 
+                    AbstractPhysicalObject.AbstractObjectType.SLOracleSwarmer, null, self.room.GetWorldCoordinate(vector), 
+                    self.room.game.GetNewID()), self.room.world);
+                self.room.abstractRoom.entities.Add(sloracleSwarmer.abstractPhysicalObject);
+                sloracleSwarmer.firstChunk.HardSetPosition(vector);
+                sloracleSwarmer.affectedByGravity = 0f;
+                self.room.AddObject(sloracleSwarmer);
+                sloracleSwarmer.hoverAtGrabablePos = true;
             }
         }
 

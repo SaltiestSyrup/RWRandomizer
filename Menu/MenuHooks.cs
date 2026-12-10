@@ -3,6 +3,7 @@ using System;
 using System.Reflection;
 using Menu.Remix.MixedUI;
 using MonoMod.RuntimeDetour;
+using RWCustom;
 using UnityEngine;
 
 namespace RainWorldRandomizer.Menu
@@ -100,7 +101,7 @@ namespace RainWorldRandomizer.Menu
             
             Vector2 screenSize = manager.rainWorld.screenSize;
 
-            float xOffset = screenSize.x > 1280 ? 120f : 40f;
+            float xOffset = Custom.GetScreenOffsets()[0] / 2 + screenSize.x > 1280 ? 120f : 40f;
             
             // AP Menus
             if (Plugin.RandoManager is ManagerArchipelago)
