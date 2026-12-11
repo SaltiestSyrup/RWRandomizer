@@ -568,7 +568,7 @@ namespace RainWorldRandomizer.Generation
             {
                 if (damageUpsAdded < options.numDamageIncreases)
                 {
-                    itemsToAdd.Add(new Item("Upgrade-DamageIncrease", Item.Type.DmgUp, Item.Importance.Useful));
+                    itemsToAdd.Add(new Item("Upgrade-SpearDamage", Item.Type.DmgUp, Item.Importance.Useful));
                     damageUpsAdded++;
                 }
                 else if (slugcat == SlugcatStats.Name.Red

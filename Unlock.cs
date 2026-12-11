@@ -244,7 +244,7 @@ namespace RainWorldRandomizer
             return importance switch
             {
                 Importance.Progression => ArchipelagoConnection.palette[PaletteColor.Magenta],
-                Importance.Useful => ArchipelagoConnection.palette[PaletteColor.Blue],
+                Importance.Useful => new Color(0.2f, 0.3f ,1f),
                 Importance.Filler => ArchipelagoConnection.palette[PaletteColor.Cyan],
                 Importance.Trap => ArchipelagoConnection.palette[PaletteColor.Red],
                 _ => UnityEngine.Color.white
