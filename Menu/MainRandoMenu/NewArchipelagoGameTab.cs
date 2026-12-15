@@ -13,7 +13,7 @@ public class NewArchipelagoGameTab(RWMenu menu, MenuObject owner, Vector2 pos) :
     private ConnectInfoEntry connectInfoEntry;
     
     private DialogBoxAsyncWait establishConnectionDialog;
-    private DialogNotify connectResultDialog;
+    private DialogMultiSelect connectResultDialog;
     
     // Vars
     private Task<string> connectTask;
@@ -97,7 +97,9 @@ public class NewArchipelagoGameTab(RWMenu menu, MenuObject owner, Vector2 pos) :
         // Show error dialog if connection failed
         if (!ArchipelagoConnection.SocketConnected)
         {
-            connectResultDialog = new DialogNotify(connectTask.Result, menu.manager, () => { });
+            connectResultDialog = new DialogMultiSelect(connectTask.Result, menu.manager,
+                ("OK", () => { }),
+                ("RETRY", StartAsyncConnection));
             menu.manager.ShowDialog(connectResultDialog);
             return;
         }

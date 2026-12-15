@@ -515,7 +515,9 @@ public sealed class SlotSelector : ScrollingMenu
                 }
                 else
                 {
-                    menu.manager.ShowDialog(new DialogNotify(connectTask.Result, menu.manager, () => { }));
+                    menu.manager.ShowDialog(new DialogMultiSelect(connectTask.Result, menu.manager, 
+                        ("OK", () => { }),
+                        ("RETRY", StartAsyncConnection)));
                 }
 
                 connectTask = null;
