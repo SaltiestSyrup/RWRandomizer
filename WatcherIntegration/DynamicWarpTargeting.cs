@@ -50,7 +50,8 @@ namespace RainWorldRandomizer.WatcherIntegration
                     {
                         string here = names[i];
                         string there = names[1 - i];
-                        if (usable[i] && ret.Contains(here) && !ret.Contains(there))
+                        if (usable[i] && ret.Contains(here, StringComparer.InvariantCultureIgnoreCase) 
+                                      && !ret.Contains(there, StringComparer.InvariantCultureIgnoreCase))
                         {
                             ret.Add(there);
                             ret.Add($"{there}*");

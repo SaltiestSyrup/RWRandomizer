@@ -205,6 +205,9 @@ namespace RainWorldRandomizer
                     case "Karma":
                         if (item.IsGiven) IncreaseKarma();
                         break;
+                    case "Ripple":
+                        if (item.IsGiven) IncreaseRipple();
+                        break;
                     case "Neuron_Glow":
                         if (item.IsGiven) _givenNeuronGlow = true;
                         break;
@@ -239,6 +242,12 @@ namespace RainWorldRandomizer
                         break;
                     case "RewriteSpearPearl":
                         if (item.IsGiven) _givenSpearPearlRewrite = true;
+                        break;
+                    case "Dial_Warp":
+                        if (item.IsGiven) _givenRippleEggWarp = true;
+                        break;
+                    case "Weaver_Increment":
+                        if (item.IsGiven) _weaverIncrements++;
                         break;
                 }
             }

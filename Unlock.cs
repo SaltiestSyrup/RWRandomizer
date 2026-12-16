@@ -214,6 +214,11 @@ namespace RainWorldRandomizer
             {
                 "Item" => $"Object-{ID}",
                 "ItemPearl" => $"PearlObject-{ID}",
+                "Warp" => $"Warp-{ID}", // passages, The_Mark, ExplosiveJump
+                "Neuron_Glow" => "Neuron Glow",
+                "The_Mark" => "The Mark",
+                "Token" => $"Passage-{ID}",
+                "ExpeditionPerk" => $"Exp-{ID}",
                 _ => ID
             };
         }
@@ -244,7 +249,7 @@ namespace RainWorldRandomizer
             return importance switch
             {
                 Importance.Progression => ArchipelagoConnection.palette[PaletteColor.Magenta],
-                Importance.Useful => new Color(0.2f, 0.3f ,1f),
+                Importance.Useful => new Color(0.2f, 0.3f, 1f),
                 Importance.Filler => ArchipelagoConnection.palette[PaletteColor.Cyan],
                 Importance.Trap => ArchipelagoConnection.palette[PaletteColor.Red],
                 _ => UnityEngine.Color.white
