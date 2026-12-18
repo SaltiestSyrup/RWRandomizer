@@ -123,7 +123,6 @@ namespace RainWorldRandomizer
             Session.Socket.PacketReceived += PacketReceived;
             Session.MessageLog.OnMessageReceived += MessageReceived;
             Session.Socket.ErrorReceived += ErrorReceived;
-            DeathLinkHandler.Init(Session);
             LoginResult result;
 
             try
@@ -222,7 +221,8 @@ namespace RainWorldRandomizer
 
             // If we are currently in-game, resync locations
             (Plugin.RandoManager as ManagerArchipelago)?.SyncLocations();
-
+            DeathLinkHandler.Init(Session);
+            
             ConnectedHostName = hostName;
             ConnectedPort = port;
             ConnectedSlotName = slotName;

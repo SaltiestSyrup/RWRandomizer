@@ -126,6 +126,8 @@ namespace RainWorldRandomizer
 
         private static void OnPlayerDie(On.RainWorldGame.orig_GoToDeathScreen orig, RainWorldGame self)
         {
+            orig(self);
+            
             if (Active
                 && !_lastDeathWasLink
                 && _receiveDeathCooldown <= 0
@@ -134,8 +136,6 @@ namespace RainWorldRandomizer
                 Plugin.Log.LogInfo("Sending DeathLink packet...");
                 _service.SendDeathLink(new DeathLink(ArchipelagoConnection.playerName));
             }
-
-            orig(self);
         }
 
         private static void OnRainWorldGameUpdate(On.RainWorldGame.orig_Update orig, RainWorldGame self)

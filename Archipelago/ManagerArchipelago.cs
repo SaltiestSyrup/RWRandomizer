@@ -213,9 +213,11 @@ namespace RainWorldRandomizer
 
             Archipelago.MultiClient.Net.Packets.ReceivedItemsPacket itemPacket =
                 ArchipelagoConnection.waitingItemPackets.Dequeue();
+            
+            if (!ArchipelagoConnection.SocketConnected) return;
 
-            Plugin.Log.LogInfo(
-                $"Received items packet:"); //. Index: {itemPacket.Index} | Last index: {ArchipelagoConnection.lastItemIndex} | Item count: {itemPacket.Items.Length}");
+            //. Index: {itemPacket.Index} | Last index: {ArchipelagoConnection.lastItemIndex} | Item count: {itemPacket.Items.Length}");
+            Plugin.Log.LogInfo($"Received items packet:");
 
             bool isNewInventory = false;
             if (itemPacket.Index == 0)
