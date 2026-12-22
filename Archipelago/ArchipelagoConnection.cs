@@ -419,6 +419,9 @@ namespace RainWorldRandomizer
                     "Saint" => CompletionCondition.Rubicon,
                     "Sofanthiel" or _ => CompletionCondition.Ascension
                 };
+
+                // If MSC disabled default to ascension
+                if (!IsMSC && campaignString != "Red") completionCondition = CompletionCondition.Ascension;
             }
 
             // Choose starting den
