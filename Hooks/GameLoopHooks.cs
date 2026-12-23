@@ -36,10 +36,6 @@ namespace RainWorldRandomizer
 
             try
             {
-                _ = new Hook(typeof(MiscWorldSaveData)
-                        .GetProperty(nameof(MiscWorldSaveData.numberOfVoidWeaverEncounters)).GetGetMethod(),
-                    OnGetNumOfVoidWeaverEncounters);
-
                 IL.RainWorldGame.ctor += RainWorldGameCtorIL;
                 IL.RainCycle.ctor += ReplacePebblesOffCheck;
                 IL.RainCycle.GetDesiredCycleLength += ReplacePebblesOffCheck;
@@ -263,12 +259,23 @@ namespace RainWorldRandomizer
             }
 
             // Safety location send for if randomized Weaver items locks the remaining encounters
-            if (Plugin.ArchipelagoActive
-                && RandoOptions.WeaverChecks
-                && saveState.miscWorldSaveData.numberOfVoidWeaverEncounters >= 4)
+            if (saveState.miscWorldSaveData.numberOfVoidWeaverEncounters >= 4)
             {
-                for (int i = 1; i <= 4; i++)
-                    Plugin.RandoManager.GiveLocation($"Weaver-{i}");
+                if (RandoOptions.WeaverChecks)
+                {
+                    for (int i = 1; i <= 4; i++)
+                        Plugin.RandoManager.GiveLocation($"Weaver-{i}");
+                }
+
+                // Rot checks no longer possible, release them
+                if (RandoOptions.SpreadRotChecks)
+                {
+                    foreach (LocationInfo loc in Plugin.RandoManager.GetLocations())
+                    {
+                        if (loc.kind == LocationInfo.LocationKind.SpreadRot && !loc.Collected) 
+                            Plugin.RandoManager.GiveLocation(loc.internalName);
+                    } 
+                }
             }
 
             // Ensure found state triggers are set
@@ -514,17 +521,6 @@ namespace RainWorldRandomizer
 
                 Plugin.RandoManager.itemDeliveryQueue = new Queue<Unlock.Item>(items);
             }
-        }
-
-        /// <summary>
-        /// Makes the game read the current Weaver items received instead of the save data value when Weaver is randomized.
-        /// </summary>
-        private static int OnGetNumOfVoidWeaverEncounters(Func<MiscWorldSaveData, int> orig, MiscWorldSaveData self)
-        {
-            if (!Plugin.RandomizerActive || !RandoOptions.WeaverRandomized)
-                return orig(self);
-
-            return Math.Min(Plugin.RandoManager.WeaverIncrements, 4);
         }
 
         /// <summary>

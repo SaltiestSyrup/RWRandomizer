@@ -473,16 +473,12 @@ namespace RainWorldRandomizer
             ConnectedOptions.rottedRegionTarget = (int)slotData.GetSimple("rotted_region_target", 21L);
 
             long randomWeaver = slotData.GetSimple("randomize_weaver", 0L);
-            ConnectedOptions.weaverRandomized =
-                ConnectedOptions.goalCondition != RandoOptions.CompletionCondition.SentientRot
-                && (RandoOptions.WeaverRequired() ? randomWeaver >= 1 : randomWeaver == 2);
+            ConnectedOptions.weaverRandomized = (RandoOptions.WeaverRequired() ? randomWeaver >= 1 : randomWeaver == 2);
 
             long spreadRot = slotData.GetSimple("checks_spread_rot", 0L);
-            ConnectedOptions.spreadRotChecks = !RandoOptions.WeaverRequired()
-                                               && (ConnectedOptions.goalCondition ==
-                                                   RandoOptions.CompletionCondition.SentientRot
-                                                   ? spreadRot >= 1
-                                                   : spreadRot == 2);
+            ConnectedOptions.spreadRotChecks = ConnectedOptions.goalCondition == RandoOptions.CompletionCondition.SentientRot
+                ? spreadRot >= 1
+                : spreadRot == 2;
 
             long encounterWeaver = slotData.GetSimple("checks_weaver_encounters", 0L);
             ConnectedOptions.weaverChecks = RandoOptions.WeaverRequired() ? encounterWeaver >= 1 : encounterWeaver == 2;

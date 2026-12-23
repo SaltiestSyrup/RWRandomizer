@@ -516,18 +516,6 @@ public class OptionsDialog : Dialog, SelectOneButton.SelectOneButtonOwner
                     { "Weaver", new CheckBoxOption(menu, this, new Vector2(rightRowX, runningY -= 40),
                             RandoOptions.useWeaverChecks) }
                 });
-
-                // Mutually exclusive options
-                options["SpreadRot"].field.OnValueChanged +=
-                    (_, value, _) =>
-                    {
-                        if (value.Equals("true")) options["Weaver"].ValueBool = false;
-                    };
-                options["Weaver"].field.OnValueChanged +=
-                    (_, value, _) =>
-                    {
-                        if (value.Equals("true")) options["SpreadRot"].ValueBool = false;
-                    };
             }
             
             subObjects.AddRange(options.Values);

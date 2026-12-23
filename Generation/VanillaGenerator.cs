@@ -285,7 +285,8 @@ namespace RainWorldRandomizer.Generation
                     allRegions[RandoRegion.SPECIAL_REG].allLocations
                         .UnionWith(LocationHelpers.MakeRotSpreadLocations(rottableRegions));
                 }
-                else if (options.weaverRandomized)
+                
+                if (options.weaverRandomized)
                 {
                     itemsToPlace.AddRange(ItemHelpers.MakeWeaverItems());
                 }
