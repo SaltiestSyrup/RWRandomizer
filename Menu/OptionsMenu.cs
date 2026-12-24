@@ -390,6 +390,8 @@ namespace RainWorldRandomizer.Menu
             globalGroup.AddElements(itemDeliveryComboBox, itemDeliveryLabel);
 
             runningY -= NEWLINE_DECREMENT;
+            globalGroup.AddCheckBox(RandoOptions.colorPickupsWithHints, new(RIGHT_OPTION_X, runningY));
+            runningY -= NEWLINE_DECREMENT;
             globalGroup.AddCheckBox(RandoOptions.disableNotificationQueue, new(RIGHT_OPTION_X, runningY));
             runningY -= NEWLINE_DECREMENT;
             globalGroup.AddCheckBox(RandoOptions.disableTokenText, new(RIGHT_OPTION_X, runningY));
@@ -469,8 +471,6 @@ namespace RainWorldRandomizer.Menu
             optionGroups.Add(deathLinkGroup);
 
             OptionGroup qolGroup = new(this, "AP_QoL", new(10f, 10f), new(GROUP_SIZE_X - 30f, 0f));
-            qolGroup.AddCheckBox(RandoOptions.colorPickupsWithHints, new(RIGHT_OPTION_X + 30f, runningY));
-            runningY -= NEWLINE_DECREMENT;
             qolGroup.AddCheckBox(RandoOptions.filterRelevantItemLogs, new(RIGHT_OPTION_X + 30f, runningY));
             runningY -= NEWLINE_DECREMENT;
             qolGroup.AddCheckBox(RandoOptions.filterPlayerChatLogs, new(RIGHT_OPTION_X + 30f, runningY));

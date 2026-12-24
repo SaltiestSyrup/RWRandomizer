@@ -263,7 +263,7 @@ namespace RainWorldRandomizer
 
         public static bool ColorPickupsWithHints
         {
-            get { return LoadedOptions.archipelago && colorPickupsWithHints.Value; }
+            get { return colorPickupsWithHints.Value; }
         }
 
         public static bool[] ExpeditionPerks

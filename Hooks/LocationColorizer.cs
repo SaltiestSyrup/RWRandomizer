@@ -23,6 +23,7 @@ namespace RainWorldRandomizer
         public static void ApplyHooks()
         {
             On.DataPearl.UniquePearlMainColor += OnDataPearl_UniquePearlMainColor;
+            On.DataPearl.UniquePearlHighLightColor += OnDataPearl_UniquePearlHighLightColor;
             On.ShortcutGraphics.GenerateSprites += OnShortcutGraphics_GenerateSprites;
             On.KarmaFlower.DrawSprites += OnKarmaFlower_DrawSprites;
             On.Menu.EndgameMeter.GrafUpdate += EndgameMeter_GrafUpdate;
@@ -63,7 +64,7 @@ namespace RainWorldRandomizer
             ColorAsClass color;
 
             // If the location isn't scouted, make the token white as a fallback
-            if (tokenString is null || !SaveManager.ScoutedLocations.TryGetValue(tokenString, out ItemFlags flags))
+            if (tokenString is null || GetLocationFlags(tokenString) is not ItemFlags flags)
             {
                 color = new ColorAsClass(Color.white);
                 _tokenColors.Add(self, color);
@@ -107,11 +108,23 @@ namespace RainWorldRandomizer
                 ?.internalName;
 
             // If the location isn't scouted, leave it as default color
-            if (pearlString is null || !SaveManager.ScoutedLocations.TryGetValue(pearlString, out ItemFlags flags))
+            if (pearlString is null)
+            {
+                return Color.black;
+            }
+
+            if (GetLocationFlags(pearlString) is not ItemFlags flags)
             {
                 return orig(pearlType);
             }
+            
             return ItemFlagsToColor(flags);
+        }
+        
+        private static Color? OnDataPearl_UniquePearlHighLightColor(On.DataPearl.orig_UniquePearlHighLightColor orig, DataPearl.AbstractDataPearl.DataPearlType pearlType)
+        {
+            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints) return orig(pearlType);
+            return null;
         }
 
         /// <summary>
@@ -136,7 +149,7 @@ namespace RainWorldRandomizer
                     .FirstOrDefault(l => l.kind == LocationInfo.LocationKind.Shelter && l.internalDesc == destRoom.name && !l.Collected)
                     ?.internalName;
 
-                if (shelterString is null || !SaveManager.ScoutedLocations.TryGetValue(shelterString, out ItemFlags flags)) continue;
+                if (shelterString is null || GetLocationFlags(shelterString) is not ItemFlags flags) continue;
 
                 _shortcutColors.Add(self.entranceSprites[i, 0], new ColorAsClass(ItemFlagsToColor(flags)));
             }
@@ -178,7 +191,7 @@ namespace RainWorldRandomizer
             if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints) return;
 
             if (!FlowerCheckHandler.TrackedFlowers.TryGetValue(self.abstractPhysicalObject, out LocationInfo loc)) return;
-            if (loc.internalName is null || loc.Collected || !SaveManager.ScoutedLocations.TryGetValue(loc.internalName, out ItemFlags flags)) return;
+            if (loc.internalName is null || loc.Collected || GetLocationFlags(loc.internalName) is not ItemFlags flags) return;
 
             sLeaser.sprites[self.EffectSprite(0)].color = ItemFlagsToColor(flags);
         }
@@ -195,13 +208,34 @@ namespace RainWorldRandomizer
                 .FirstOrDefault(l => l.kind == LocationInfo.LocationKind.Passage && l.internalDesc == self.tracker.ID.value)
                 ?.internalName;
 
-            if (passageString is null || !SaveManager.ScoutedLocations.TryGetValue(passageString, out ItemFlags flags)) return;
+            if (passageString is null || GetLocationFlags(passageString) is not ItemFlags flags) return;
 
             self.glowSprite.color = ItemFlagsToColor(flags);
             self.circleSprite.color = Color.Lerp(self.circleSprite.color, ItemFlagsToColor(flags), 0.5f);
             self.symbolSprite.color = Color.Lerp(self.symbolSprite.color, ItemFlagsToColor(flags), 0.5f);
         }
 
+        private static ItemFlags? GetLocationFlags(string locInternalName)
+        {
+            if (Plugin.ArchipelagoActive)
+            {
+                return SaveManager.ScoutedLocations.TryGetValue(locInternalName, out ItemFlags flags) ? flags : null;
+            }
+
+            if (Plugin.VanillaManager.GetUnlockAtLocation(locInternalName)?.importance is Unlock.Importance flag)
+            {
+                return flag switch
+                {
+                    Unlock.Importance.Useful => ItemFlags.NeverExclude,
+                    Unlock.Importance.Trap => ItemFlags.Trap,
+                    Unlock.Importance.Progression => ItemFlags.Advancement,
+                    _ => ItemFlags.None
+                };
+            }
+
+            return null;
+        }
+        
         /// <summary>
         /// Get the color associated with an <see cref="ItemFlags"/>
         /// </summary>

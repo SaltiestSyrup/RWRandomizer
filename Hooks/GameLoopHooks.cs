@@ -387,7 +387,7 @@ namespace RainWorldRandomizer
         {
             orig(self, game, playerCharacter, timelinePosition, singleRoomWorld, worldName, region, setupValues);
 
-            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints) return;
+            if (!Plugin.ArchipelagoActive || !RandoOptions.ColorPickupsWithHints) return;
             worldName = worldName.ToUpperInvariant(); // Why are rotted regions in lowercase this game is evil
 
             LocationInfo[] locations =
