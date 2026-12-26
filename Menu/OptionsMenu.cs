@@ -299,21 +299,18 @@ namespace RainWorldRandomizer.Menu
                     ["Agility"]));
 
             RandoOptions.useSpreadRotChecks = config.Bind<bool>("SpreadRotChecks", false,
-                new ConfigurableInfo("Include checks for spreading rot to each region in the Watcher campaign. " +
-                                     "Mutually exclusive with Weaver checks and Weaver ability options.", null,
-                    "",
+                new ConfigurableInfo("Include checks for spreading rot to each region in the Watcher campaign.", 
+                    null, "",
                     ["Spreading Rot"]));
 
             RandoOptions.useWeaverChecks = config.Bind<bool>("WeaverChecks", false,
-                new ConfigurableInfo("Include checks for each of the 4 encounters with the Weaver. " +
-                                     "Mutually exclusive with Spreading Rot check option.", null, "",
+                new ConfigurableInfo("Include checks for each of the 4 encounters with the Weaver.", null, "",
                     ["Weaver Encounters"]));
 
             RandoOptions.weaverItems = config.Bind<bool>("WeaverItems", false,
                 new ConfigurableInfo(
-                    "Adds 4 progressive Weaver items to the item pool, instead of incrementing from encounters. " +
-                    "Mutually exclusive with Spreading Rot check option.", null,
-                    "",
+                    "Adds 4 progressive Weaver items to the item pool, instead of incrementing from encounters.", 
+                    null, "",
                     ["Weaver Ability"]));
 
             RandoOptions.spinningTopKeys = config.Bind<bool>("SpinningTopKeys", false,
@@ -452,7 +449,7 @@ namespace RainWorldRandomizer.Menu
             runningY = FIRST_LINE_Y;
 
             OptionGroup deathLinkGroup = new(this, "AP_DeathLink", new(10f, 10f), new(GROUP_SIZE_X - 30f, 0f));
-            OpLabel deathLinkLabel = new(RIGHT_OPTION_X + 45f, runningY, Translate("Death Link Settings"));
+            OpLabel deathLinkLabel = new(RIGHT_OPTION_X + 45f, runningY, Translate("DeathLink Settings"));
             deathLinkLabel.bumpBehav = new BumpBehaviour(deathLinkLabel);
             deathLinkGroup.AddElements(deathLinkLabel);
             runningY -= NEWLINE_DECREMENT;
