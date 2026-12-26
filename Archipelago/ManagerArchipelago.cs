@@ -128,7 +128,7 @@ namespace RainWorldRandomizer
 
             itemDeliveryQueue = [];
             foreach (Unlock.Item item in file.pendingFiller.Select(f =>
-                         Unlock.IDToItem(f.id, f.type == nameof(DataPearl.AbstractDataPearl.DataPearlType))))
+                         Unlock.IDToItem(f.id, f.isPearl)))
             {
                 itemDeliveryQueue.Enqueue(item);
             }

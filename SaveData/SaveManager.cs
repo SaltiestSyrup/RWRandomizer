@@ -542,7 +542,8 @@ namespace RainWorldRandomizer
                 pendingFiller =
                 [
                     .. (saveCurrentState ? randoManager.itemDeliveryQueue : randoManager.lastItemDeliveryQueue)
-                    .Select(i => new FillerItem { type = i.type.value, id = i.id })
+                    .Select(i => new FillerItem { type = i.type.value, id = i.id, 
+                        isPearl = i.type is DataPearl.AbstractDataPearl.DataPearlType})
                 ],
                 pendingTraps = [.. randoManager.pendingTrapQueue.Select(t => t.id)],
                 options = RandoOptions.LoadedOptions,
@@ -573,6 +574,7 @@ namespace RainWorldRandomizer
         {
             public string type;
             public string id;
+            public bool isPearl;
         }
 
         public struct ConnectionInfo
