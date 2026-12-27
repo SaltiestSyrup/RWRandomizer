@@ -24,6 +24,7 @@ namespace RainWorldRandomizer
             On.ItemSymbol.SpriteNameForItem += ItemSymbol_SpriteNameForItem;
             On.ItemSymbol.ColorForItem += ItemSymbol_ColorForItem;
             On.ScavengerAI.CollectScore_PhysicalObject_bool += OnScavengerAICollectScore;
+            On.PlayerSessionRecord.AddEat += PlayerSessionRecordOnAddEat;
 
             try
             {
@@ -84,6 +85,7 @@ namespace RainWorldRandomizer
             On.ItemSymbol.SpriteNameForItem -= ItemSymbol_SpriteNameForItem;
             On.ItemSymbol.ColorForItem -= ItemSymbol_ColorForItem;
             On.ScavengerAI.CollectScore_PhysicalObject_bool -= OnScavengerAICollectScore;
+            On.PlayerSessionRecord.AddEat -= PlayerSessionRecordOnAddEat;
 
             IL.MoreSlugcats.MSCRoomSpecificScript.AddRoomSpecificScript -= AddMSCRoomSpecificScriptIL;
             IL.MoreSlugcats.CutsceneArtificer.Update -= CutsceneArtificerUpdateIL;
@@ -549,6 +551,42 @@ namespace RainWorldRandomizer
                        && prev == DLCSharedEnums.AbstractObjectType.Seed
                     ? AbstractPhysicalObject.AbstractObjectType.SeedCob
                     : prev;
+            }
+        }
+        
+        /// <summary>
+        /// Make eggbug eggs count as eggbugs for food quest
+        /// </summary>
+        private static void PlayerSessionRecordOnAddEat(On.PlayerSessionRecord.orig_AddEat orig, 
+            PlayerSessionRecord self, PhysicalObject eatenObject)
+        {
+            orig(self, eatenObject);
+            if (Plugin.RandomizerActive 
+                && ModManager.MSC
+                && RandoOptions.UseFoodQuest
+                && eatenObject.abstractPhysicalObject.type == AbstractPhysicalObject.AbstractObjectType.EggBugEgg)
+            {
+                // Code mostly copied from orig AddEat function
+                WinState.GourFeastTracker tracker =
+                    eatenObject.room?.game.GetStorySession?.saveState.deathPersistentSaveData.winState.GetTracker(
+                        MoreSlugcatsEnums.EndgameID.Gourmand, true) as WinState.GourFeastTracker;
+                // Skips for loop if tracker is null
+                for (int i = 0; i < (tracker?.currentCycleProgress.Length ?? 0); i++)
+                {
+                    int num = WinState.GourmandPassageCreaturesAtIndexContains(CreatureTemplate.Type.EggBug, i);
+                    if (num > 0)
+                    {
+                        if (tracker.currentCycleProgress[i] <= 0)
+                        {
+                            (eatenObject.room.game.Players[self.playerNumber].realizedCreature as Player)
+                                .showKarmaFoodRainTime = 300;
+                            eatenObject.room.PlaySound(MoreSlugcatsEnums.MSCSoundID.Karma_Pitch_Discovery, 0f, 1f,
+                                0.9f + UnityEngine.Random.value * 0.3f);
+                        }
+
+                        tracker.currentCycleProgress[i] = num;
+                    }
+                }
             }
         }
 
