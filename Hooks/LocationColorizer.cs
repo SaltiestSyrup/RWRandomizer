@@ -101,21 +101,28 @@ namespace RainWorldRandomizer
         /// </summary>
         private static Color OnDataPearl_UniquePearlMainColor(On.DataPearl.orig_UniquePearlMainColor orig, DataPearl.AbstractDataPearl.DataPearlType pearlType)
         {
-            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints) return orig(pearlType);
+            Color origRet = orig(pearlType);
+            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints) return origRet;
 
             string pearlString = Plugin.RandoManager.GetLocations()
                 .FirstOrDefault(l => l.kind == LocationInfo.LocationKind.Pearl && l.internalDesc == pearlType.value)
                 ?.internalName;
 
-            // If the location isn't scouted, leave it as default color
             if (pearlString is null)
             {
+                if (pearlType == DataPearl.AbstractDataPearl.DataPearlType.Red_stomach
+                    || pearlType == MoreSlugcats.MoreSlugcatsEnums.DataPearlType.Spearmasterpearl)
+                {
+                    return origRet;
+                }
+                
                 return Color.black;
             }
 
+            // If the location isn't scouted, leave it as default color
             if (GetLocationFlags(pearlString) is not ItemFlags flags)
             {
-                return orig(pearlType);
+                return origRet;
             }
             
             return ItemFlagsToColor(flags);
@@ -123,7 +130,13 @@ namespace RainWorldRandomizer
         
         private static Color? OnDataPearl_UniquePearlHighLightColor(On.DataPearl.orig_UniquePearlHighLightColor orig, DataPearl.AbstractDataPearl.DataPearlType pearlType)
         {
-            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints) return orig(pearlType);
+            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints
+                || pearlType == DataPearl.AbstractDataPearl.DataPearlType.Red_stomach
+                || pearlType == MoreSlugcats.MoreSlugcatsEnums.DataPearlType.Spearmasterpearl)
+            {
+                return orig(pearlType);
+            }
+            
             return null;
         }
 
