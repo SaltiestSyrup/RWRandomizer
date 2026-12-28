@@ -377,9 +377,7 @@ public static class LocationHelpers
     /// <summary>
     /// Creates all the rules for a slugcat's passage locations
     /// </summary>
-    /// <param name="slugcat"></param>
-    /// <returns></returns>
-    public static Dictionary<string, AccessRule> CreatePassageRules(SlugcatStats.Name slugcat)
+    public static Dictionary<string, AccessRule> CreatePassageRules(SlugcatStats.Name slugcat, OptionStruct options)
     {
         Dictionary<string, AccessRule> passageRules = [];
 
@@ -391,77 +389,115 @@ public static class LocationHelpers
 
         foreach (string passage in ExtEnumBase.GetNames(typeof(WinState.EndgameID)))
         {
-            AccessRule accessRule = new();
-            AccessRule survivorRule = new KarmaAccessRule(5);
+            AccessRule accessRule = null;
+            AccessRule survivorRule = slugcat.IsWatcher() ? AccessRule.Empty() : new KarmaAccessRule(5);
 
             // Skip over impossible passages
             switch (passage)
             {
                 case "Survivor":
                     // Watcher gets Survivor for free
-                    accessRule = slugcat.IsWatcher() ? AccessRule.Empty() : survivorRule;
+                    accessRule = survivorRule;
                     break;
                 case "Monk":
                 case "Saint":
                     // Much simpler to exclude from logic than to figure out what's reasonable
-                    if (slugcat == SlugcatStats.Name.Red) continue;
-                    if (ModManager.MSC
-                        && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Spear
-                        || slugcat == MoreSlugcatsEnums.SlugcatStatsName.Artificer) continue;
-                    accessRule = new CompoundAccessRule(
-                        [
-                            survivorRule,
-                            new CompoundAccessRule(AccessRuleConstants.MonkFoods,
-                                CompoundAccessRule.CompoundOperation.AtLeast, 3)
-                        ],
-                        CompoundAccessRule.CompoundOperation.All);
+                    if (slugcat != SlugcatStats.Name.Red
+                        && (!ModManager.MSC
+                            || (slugcat != MoreSlugcatsEnums.SlugcatStatsName.Spear 
+                                && slugcat != MoreSlugcatsEnums.SlugcatStatsName.Artificer)))
+                    {
+                        accessRule = new CompoundAccessRule(AccessRuleConstants.MonkFoods,
+                            CompoundAccessRule.CompoundOperation.AtLeast, 3);
+                        if (options.PPwSBehavior < RandoOptions.PPwSBehavior.Bypassed)
+                        {
+                            accessRule = new CompoundAccessRule([accessRule, survivorRule],
+                                CompoundAccessRule.CompoundOperation.All);
+                        }
+                    }
+                    
                     break;
                 case "Hunter":
-                    if (ModManager.MSC && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Saint) continue;
-                    // Hunter passage for carnivores is easy pretty much anywhere,
-                    // check for a single food object to ensure we aren't in SS or some similar region
-                    int foodCount = AccessRuleConstants.StrictCarnivores.Contains(slugcat) ? 1 : 3;
-                    accessRule = new CompoundAccessRule(
-                        [
-                            survivorRule,
-                            new CompoundAccessRule(AccessRuleConstants.HunterFoods,
-                                CompoundAccessRule.CompoundOperation.AtLeast, foodCount)
-                        ],
-                        CompoundAccessRule.CompoundOperation.All);
+                    if (!ModManager.MSC || slugcat != MoreSlugcatsEnums.SlugcatStatsName.Saint)
+                    {
+                        // Hunter passage for carnivores is easy pretty much anywhere,
+                        // check for a single food object to ensure we aren't in SS or some similar region
+                        int foodCount = AccessRuleConstants.StrictCarnivores.Contains(slugcat) ? 1 : 3;
+                        accessRule = new CompoundAccessRule(AccessRuleConstants.HunterFoods,
+                            CompoundAccessRule.CompoundOperation.AtLeast, foodCount);
+                        if (options.PPwSBehavior < RandoOptions.PPwSBehavior.Bypassed)
+                        {
+                            accessRule = new CompoundAccessRule([accessRule, survivorRule],
+                                CompoundAccessRule.CompoundOperation.All);
+                        }
+                    }
+                    
                     break;
                 case "Outlaw":
-                    if (ModManager.MSC && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Saint) continue;
-                    // Outlaw creatures aren't filtered exceptionally well,
-                    // so the requirements are higher to compensate
-                    accessRule = new CompoundAccessRule(
-                        [
-                            survivorRule,
-                            new CompoundAccessRule(AccessRuleConstants.OutlawCrits,
-                                CompoundAccessRule.CompoundOperation.AtLeast, 8)
-                        ],
-                        CompoundAccessRule.CompoundOperation.All);
+                    if (!ModManager.MSC || slugcat != MoreSlugcatsEnums.SlugcatStatsName.Saint)
+                    {
+                        // Outlaw creatures aren't filtered exceptionally well,
+                        // so the requirements are higher to compensate
+                        accessRule = new CompoundAccessRule(AccessRuleConstants.OutlawCrits,
+                            CompoundAccessRule.CompoundOperation.AtLeast, 8);
+                        if (options.PPwSBehavior < RandoOptions.PPwSBehavior.Bypassed)
+                        {
+                            accessRule = new CompoundAccessRule([accessRule, survivorRule],
+                                CompoundAccessRule.CompoundOperation.All);
+                        }
+                    }
+                    
                     break;
                 case "Chieftain":
-                    if (ModManager.MSC && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Artificer) continue;
-                    accessRule = new CreatureAccessRule(CreatureTemplate.Type.Scavenger);
+                    if (!ModManager.MSC || slugcat != MoreSlugcatsEnums.SlugcatStatsName.Artificer)
+                    {
+                        accessRule = new CreatureAccessRule(CreatureTemplate.Type.Scavenger);
+                        if (options.PPwSBehavior < RandoOptions.PPwSBehavior.Bypassed)
+                        {
+                            accessRule = new CompoundAccessRule([accessRule, survivorRule],
+                                CompoundAccessRule.CompoundOperation.All);
+                        }
+                    }
+                    
                     break;
                 case "Traveller":
-                    if (slugcat.IsWatcher()) continue;
-                    accessRule = new CompoundAccessRule(
-                        [
-                            .. SlugcatStats.SlugcatStoryRegions(slugcat)
-                                .Select(r => new RegionAccessRule(r))
-                        ],
-                        CompoundAccessRule.CompoundOperation.All);
+                    if (!slugcat.IsWatcher())
+                    {
+                        accessRule = new CompoundAccessRule(
+                            [
+                                .. SlugcatStats.SlugcatStoryRegions(slugcat)
+                                    .Select(r => new RegionAccessRule(r))
+                            ],
+                            CompoundAccessRule.CompoundOperation.All);
+                        if (options.PPwSBehavior < RandoOptions.PPwSBehavior.Enabled)
+                        {
+                            accessRule = new CompoundAccessRule([accessRule, survivorRule],
+                                CompoundAccessRule.CompoundOperation.All);
+                        }
+                    }
+                    
                     break;
                 case "DragonSlayer":
-                    if (ModManager.MSC && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Saint) continue;
-                    accessRule = new CompoundAccessRule(AccessRuleConstants.Lizards,
-                        CompoundAccessRule.CompoundOperation.AtLeast, 6);
+                    if (!ModManager.MSC || slugcat != MoreSlugcatsEnums.SlugcatStatsName.Saint)
+                    {
+                        accessRule = new CompoundAccessRule(AccessRuleConstants.Lizards,
+                            CompoundAccessRule.CompoundOperation.AtLeast, 6);
+                        if (options.PPwSBehavior < RandoOptions.PPwSBehavior.Enabled)
+                        {
+                            accessRule = new CompoundAccessRule([accessRule, survivorRule],
+                                CompoundAccessRule.CompoundOperation.All);
+                        }
+                    }
+                    
                     break;
                 case "Friend":
                     accessRule = new CompoundAccessRule(AccessRuleConstants.Lizards,
                         CompoundAccessRule.CompoundOperation.Any);
+                    if (options.PPwSBehavior < RandoOptions.PPwSBehavior.Enabled)
+                    {
+                        accessRule = new CompoundAccessRule([accessRule, survivorRule],
+                            CompoundAccessRule.CompoundOperation.All);
+                    }
                     break;
                 case "Scholar":
                     if (ModManager.MSC)
@@ -476,11 +512,11 @@ public static class LocationHelpers
 
                     List<AccessRule> rules =
                     [
-                        survivorRule,
                         new AccessRule("The_Mark"),
                         new CompoundAccessRule(AccessRuleConstants.Regions,
                             CompoundAccessRule.CompoundOperation.AtLeast, 4)
                     ];
+                    
                     // These slugcats need to meet LttM first
                     if (slugcat == SlugcatStats.Name.White
                         || slugcat == SlugcatStats.Name.Yellow
@@ -488,6 +524,11 @@ public static class LocationHelpers
                             MoreSlugcatsEnums.SlugcatStatsName.Gourmand))
                     {
                         rules.Add(new RegionAccessRule("SL"));
+                    }
+                    
+                    if (options.PPwSBehavior < RandoOptions.PPwSBehavior.Bypassed)
+                    {
+                        rules.Add(survivorRule);
                     }
 
                     accessRule = new CompoundAccessRule([.. rules],
@@ -497,21 +538,35 @@ public static class LocationHelpers
                 case "Martyr":
                     accessRule = new CompoundAccessRule(AccessRuleConstants.Regions,
                         CompoundAccessRule.CompoundOperation.AtLeast, 5);
+                    if (options.PPwSBehavior < RandoOptions.PPwSBehavior.Disabled)
+                    {
+                        accessRule = new CompoundAccessRule([accessRule, survivorRule],
+                            CompoundAccessRule.CompoundOperation.All);
+                    }
                     break;
                 case "Nomad":
-                    if (slugcat.IsWatcher()) continue;
-                    accessRule = new CompoundAccessRule(AccessRuleConstants.Regions,
-                        CompoundAccessRule.CompoundOperation.AtLeast, 4);
+                    if (!slugcat.IsWatcher())
+                    {
+                        accessRule = new CompoundAccessRule(AccessRuleConstants.Regions,
+                            CompoundAccessRule.CompoundOperation.AtLeast, 4);
+                        if (options.PPwSBehavior < RandoOptions.PPwSBehavior.Enabled)
+                        {
+                            accessRule = new CompoundAccessRule([accessRule, survivorRule],
+                                CompoundAccessRule.CompoundOperation.All);
+                        }
+                    }
                     break;
                 case "Pilgrim":
-                    if (slugcat.IsWatcher()) continue;
-                    accessRule = new CompoundAccessRule(
-                        [
-                            .. SlugcatStats.SlugcatStoryRegions(slugcat)
-                                .Where(r => World.CheckForRegionGhost(slugcat, r))
-                                .Select(r => new RegionAccessRule(r))
-                        ],
-                        CompoundAccessRule.CompoundOperation.All);
+                    if (!slugcat.IsWatcher())
+                    {
+                        accessRule = new CompoundAccessRule(
+                            [
+                                .. SlugcatStats.SlugcatStoryRegions(slugcat)
+                                    .Where(r => World.CheckForRegionGhost(slugcat, r))
+                                    .Select(r => new RegionAccessRule(r))
+                            ],
+                            CompoundAccessRule.CompoundOperation.All);
+                    }
                     break;
                 case "Mother":
                     if (motherUnlocked && canFindSlugpups)
@@ -522,16 +577,20 @@ public static class LocationHelpers
                         // but it does not feel worth parsing those every OnModsInit just for this one rule
                         accessRule = new CompoundAccessRule(AccessRuleConstants.Regions,
                             CompoundAccessRule.CompoundOperation.AtLeast, 5);
+                        if (options.PPwSBehavior < RandoOptions.PPwSBehavior.Disabled)
+                        {
+                            accessRule = new CompoundAccessRule([accessRule, survivorRule],
+                                CompoundAccessRule.CompoundOperation.All);
+                        }
                     }
-                    else continue;
 
                     break;
-                case "Gourmand":
-                    // Gourmand is handled in Food Quest
-                    continue;
             }
 
-            passageRules[passage] = accessRule;
+            if (accessRule is not null)
+            {
+                passageRules[passage] = accessRule;
+            }
         }
 
         return passageRules;

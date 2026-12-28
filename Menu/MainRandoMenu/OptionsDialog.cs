@@ -377,6 +377,9 @@ public class OptionsDialog : Dialog, SelectOneButton.SelectOneButtonOwner
                     }
                 }
                 
+                options.Add("PPwSBehavior", new DropdownOption(menu, this, new Vector2(EDGE_MARGIN, runningY -= 40f),
+                    RandoOptions.ppwsBehavior, ["None", "Disabled", "Enabled", "Bypassed"]));
+                
                 options.Add("Seed", new TextFieldOption(menu, this, new Vector2(EDGE_MARGIN, runningY -= 40f),
                     RandoOptions.seed, 150f));
             }

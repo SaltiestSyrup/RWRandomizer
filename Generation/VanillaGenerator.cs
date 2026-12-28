@@ -221,7 +221,7 @@ namespace RainWorldRandomizer.Generation
             itemsToPlace.AddRange(gatesTuple.Item2);
 
             // Passage Locations / Items
-            Dictionary<string, AccessRule> passageRules = LocationHelpers.CreatePassageRules(slugcat);
+            Dictionary<string, AccessRule> passageRules = LocationHelpers.CreatePassageRules(slugcat, options);
             if (options.givePassageUnlocks)
             {
                 itemsToPlace.AddRange([
