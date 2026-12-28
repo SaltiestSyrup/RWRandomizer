@@ -34,21 +34,24 @@ namespace RainWorldRandomizer.WatcherIntegration
             /// <summary>Detect completion conditions when switching to the ending slideshows.</summary>
             private static void DetectCompletion(On.ProcessManager.orig_RequestMainProcessSwitch_ProcessID orig, ProcessManager self, ProcessManager.ProcessID ID)
             {
-                if (ID == ProcessManager.ProcessID.SlideShow && Plugin.ArchipelagoActive)
+                if (ID == ProcessManager.ProcessID.SlideShow)
                 {
                     switch (self.nextSlideshow.value)
                     {
                         case "EndingSpinningTop":
-                            Plugin.ArchipelagoManager.GiveCompletionCondition(RandoOptions.CompletionCondition.SpinningTop);
+                            Plugin.ArchipelagoManager?.GiveCompletionCondition(RandoOptions.CompletionCondition.SpinningTop);
                             // Release all Spinning Top checks because they are now impossible
-                            foreach (var loc in Plugin.RandoManager.GetLocations().Where(l => l.kind == LocationInfo.LocationKind.SpinningTop))
-                                Plugin.ArchipelagoManager.GiveLocation(loc.internalName);
+                            foreach (var loc in Plugin.RandoManager.GetLocations()
+                                         .Where(l => l.kind == LocationInfo.LocationKind.SpinningTop))
+                            {
+                                Plugin.RandoManager.GiveLocation(loc.internalName);
+                            }
                             break;
                         case "EndingRot":
-                            Plugin.ArchipelagoManager.GiveCompletionCondition(RandoOptions.CompletionCondition.SentientRot);
+                            Plugin.ArchipelagoManager?.GiveCompletionCondition(RandoOptions.CompletionCondition.SentientRot);
                             break;
                         case "EndingVoidWeaver":
-                            Plugin.ArchipelagoManager.GiveCompletionCondition(RandoOptions.CompletionCondition.Weaver);
+                            Plugin.ArchipelagoManager?.GiveCompletionCondition(RandoOptions.CompletionCondition.Weaver);
                             break;
                     }
                 }
