@@ -165,6 +165,13 @@ namespace RainWorldRandomizer.Menu
         {
             displayScrollMenu = false;
             TextClientMenu?.Remove();
+            if (SpoilerMenu != null)
+            {
+                SpoilerMenu?.RemoveSprites();
+                self.pages[0].RemoveSubObject(SpoilerMenu);
+                SpoilerMenu = null;
+            }
+            
             orig(self);
         }
 

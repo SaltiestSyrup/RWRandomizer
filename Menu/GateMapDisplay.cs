@@ -260,6 +260,8 @@ namespace RainWorldRandomizer.Menu
                     nodes["LC"] = new Node(menu, this, new Vector2(160f, 200f), "LC");
                 if (Scug is not "Artificer")
                     nodes["MS"] = new Node(menu, this, new Vector2(280f, 160f), Scug is "Spear" ? "DM" : "MS");
+                if (Scug is "Saint")
+                    nodes["HR"] = new Node(menu, this, new Vector2(70f, 60f), "HR");
                 nodes["<FQ>"] = new Node(menu, this, new Vector2(280f, 80f), "<FQ>", "FQ");
             }
 
@@ -402,6 +404,8 @@ namespace RainWorldRandomizer.Menu
                 if (Scug is "Saint")
                 {
                     connectors["GATE_SL_CL"] = new Connector(nodes["SH"].Right, nodes["SL"].Left);
+                    connectors["GATE_SB_HR"] = new Connector(nodes["SB"].Right, nodes["HR"].Bottom);
+                    connectors["GATE_SB_HR"].SetAccessible(Plugin.RandoManager.CurrentMaxKarma >= 9);
                 }
                 else
                 {
@@ -434,6 +438,11 @@ namespace RainWorldRandomizer.Menu
                     keys.Add($"Warp-{string.Join("-", new[] { ActualStartRegion, "WRSA" }.OrderBy(x => x))}");
                 if (Plugin.RandoManager.CanDynamicWarp()) // Warp to Outer Rim from anywhere
                     keys.Add($"Warp-{string.Join("-", new[] { ActualStartRegion, "WORA" }.OrderBy(x => x))}");
+            }
+
+            if (Scug == "Saint" && Plugin.RandoManager.CurrentMaxKarma >= 9)
+            {
+                keys.Add("GATE_SB_HR");
             }
 
             List<string> ret = [GetNodeName(ActualStartRegion), "<FQ>", "<P>"];
