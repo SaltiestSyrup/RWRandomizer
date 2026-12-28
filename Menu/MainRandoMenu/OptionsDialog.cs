@@ -448,7 +448,8 @@ public class OptionsDialog : Dialog, SelectOneButton.SelectOneButtonOwner
             if (options.TryGetValue("OpenMetro", out Option opt12)) save.options.allowMetroForOthers = opt12.ValueBool;
             if (options.TryGetValue("OpenExterior", out Option opt13)) save.options.allowExteriorForInv = opt13.ValueBool;
             if (options.TryGetValue("EnergyCell", out Option opt14)) save.options.useEnergyCell = opt14.ValueBool;
-            if (options.TryGetValue("Seed", out Option opt15)) save.options.seed = opt15.ValueString;
+            if (options.TryGetValue("Seed", out Option opt15)) save.options.seed = 
+                opt15.ValueString == "" ? UnityEngine.Random.Range(0, int.MaxValue).ToString() : opt15.ValueString;
         }
     }
     
