@@ -221,7 +221,8 @@ namespace RainWorldRandomizer.Menu
             RandoOptions.ppwsBehavior = config.Bind<string>("PPwSBehavior", "Bypassed",
                 new ConfigurableInfo(
                     "Affects which passages can be obtained before the Survivor Passage.\n" +
-                    "Disabled and Enabled mirror Remix setting behavior, Bypassed allows all passages to be obtained before Survivor.",
+                    "Disabled and Enabled mirror Remix setting behavior, None blocks nearly all passages before Survivor,\n" +
+                    "and Bypassed allows all passages to be obtained before Survivor.",
                     null, "",
                     ["PPwS Behavior"]));
 
@@ -367,45 +368,37 @@ namespace RainWorldRandomizer.Menu
             int tabIndex = Tabs.IndexOf(Tabs.First(t => t.name == "Base"));
             float runningY = FIRST_LINE_Y;
 
-            OpLabel standaloneConfigsLabel = new(LEFT_OPTION_X + 15f, runningY, Translate("Standalone Options"));
-            Tabs[tabIndex].AddItems(standaloneConfigsLabel);
+            // ----- Left side configs -----
+            OptionGroup globalGroup = new(this, "Global", new Vector2(10f, 10f), new Vector2(GROUP_SIZE_X, 0f));
 
-            // ----- Right side configs -----
-            runningY = FIRST_LINE_Y;
-
-            OpLabel globalConfigsLabel = new(RIGHT_OPTION_X + 15f, runningY, Translate("Global Options"));
-            Tabs[tabIndex].AddItems(globalConfigsLabel);
-            runningY -= NEWLINE_DECREMENT;
-
-            OptionGroup globalGroup = new(this, "Global", new(10f, 10f), new(GROUP_SIZE_X, 0f));
-
-            OpComboBox2 itemDeliveryComboBox = new(RandoOptions.itemDeliveryMethod, new(RIGHT_OPTION_X, runningY), 125f,
+            OpComboBox2 itemDeliveryComboBox = new(RandoOptions.itemDeliveryMethod, 
+                new Vector2(LEFT_OPTION_X, runningY), 125f,
                 ["Stomach", "Shelter", "Both", "Menu Only"]);
-            OpLabel itemDeliveryLabel = new(RIGHT_OPTION_X + 135f, runningY,
+            OpLabel itemDeliveryLabel = new(LEFT_OPTION_X + 135f, runningY,
                     Translate(RandoOptions.itemDeliveryMethod.info.Tags[0] as string))
                 { bumpBehav = itemDeliveryComboBox.bumpBehav };
             globalGroup.AddElements(itemDeliveryComboBox, itemDeliveryLabel);
 
             runningY -= NEWLINE_DECREMENT;
-            globalGroup.AddCheckBox(RandoOptions.colorPickupsWithHints, new(RIGHT_OPTION_X, runningY));
+            globalGroup.AddCheckBox(RandoOptions.colorPickupsWithHints, new Vector2(LEFT_OPTION_X, runningY));
             runningY -= NEWLINE_DECREMENT;
-            globalGroup.AddCheckBox(RandoOptions.disableNotificationQueue, new(RIGHT_OPTION_X, runningY));
+            globalGroup.AddCheckBox(RandoOptions.disableNotificationQueue, new Vector2(LEFT_OPTION_X, runningY));
             runningY -= NEWLINE_DECREMENT;
-            globalGroup.AddCheckBox(RandoOptions.disableTokenText, new(RIGHT_OPTION_X, runningY));
+            globalGroup.AddCheckBox(RandoOptions.disableTokenText, new Vector2(LEFT_OPTION_X, runningY));
             runningY -= NEWLINE_DECREMENT;
-            globalGroup.AddCheckBox(RandoOptions.legacyNotifications, new(RIGHT_OPTION_X, runningY));
+            globalGroup.AddCheckBox(RandoOptions.legacyNotifications, new Vector2(LEFT_OPTION_X, runningY));
             runningY -= NEWLINE_DECREMENT;
-            globalGroup.AddCheckBox(RandoOptions.useGateMap, new(RIGHT_OPTION_X, runningY));
+            globalGroup.AddCheckBox(RandoOptions.useGateMap, new Vector2(LEFT_OPTION_X, runningY));
             runningY -= NEWLINE_DECREMENT * 1.65f;
             globalGroup.AddToTab(tabIndex);
             optionGroups.Add(globalGroup);
 
-            OptionGroup trapGroup = new(this, "Traps", new(10f, 10f), new(GROUP_SIZE_X, 0f));
+            OptionGroup trapGroup = new(this, "Traps", new Vector2(10f, 10f), new Vector2(GROUP_SIZE_X, 0f));
             OpUpdown trapMinUpDown = trapGroup.AddUpDown(RandoOptions.trapMinimumCooldown, true,
-                new(RIGHT_OPTION_X, runningY), 60f);
+                new Vector2(LEFT_OPTION_X, runningY), 60f);
             runningY -= NEWLINE_DECREMENT;
             OpUpdown trapMaxUpDown = trapGroup.AddUpDown(RandoOptions.trapMaximumCooldown, true,
-                new(RIGHT_OPTION_X, runningY), 60f);
+                new Vector2(LEFT_OPTION_X, runningY), 60f);
             runningY -= NEWLINE_DECREMENT;
             trapGroup.AddToTab(tabIndex);
             optionGroups.Add(trapGroup);
@@ -436,13 +429,12 @@ namespace RainWorldRandomizer.Menu
             OpLabelLong explanationLabel = new OpLabelLong(new Vector2(LEFT_OPTION_X, runningY), new Vector2(300f, 0f),
                 "Hey, where did the connection screen go?\n\n" +
                 "How you connect to Archipelago has changed! You can find the new menu by clicking the \"RANDOMIZER\" button " +
-                "on the main menu. Saved games are now stored separate from story campaigns, so no more juggling save " +
-                "slots and remembering which file is or isn't a randomizer game!\n\n" +
+                "on the main menu. Saved games are now stored separate from story campaigns.\n\n" +
                 "To import a previous run into the new save system, first make sure you have selected the Rain World save slot " +
-                "that the game you want to continue is on. Then, click \"New Game\" in the randomizer menu and connect " +
-                "to Archipelago. You will receive a prompt to import the save data, press OK and the game should start where you " +
-                "left off previously. Make sure each time you connect to this game in the future you are still on the same" +
-                "Rain World save slot, as it will be using the story campaign for saving data still.");
+                "that the game you want to continue is on. Then, in the new menu, click \"New Game\" and connect " +
+                "to Archipelago. You will receive a prompt to import the save data, press OK and it will resume your previous save. " +
+                "Make sure each time you connect to this game in the future you are still on the same " +
+                "Rain World save slot, as it will still be using the story campaign for saving data.");
             Tabs[tabIndex].AddItems(explanationLabel);
 
             // ----- Right side Configurables -----
