@@ -1,5 +1,4 @@
-﻿using System;
-using System.Linq;
+﻿using System.Linq;
 using Random = UnityEngine.Random;
 
 namespace RainWorldRandomizer
@@ -425,10 +424,17 @@ namespace RainWorldRandomizer
         }
 #pragma warning restore CS0612 // Type or member is obsolete
 
-        public static OptionStruct FromRandom()
+        public static OptionStruct FromRandom(int seed = 0)
         {
-            return new OptionStruct
+            Random.State prevState = Random.state;
+            if (seed != 0)
             {
+                Random.InitState(seed);
+            }
+            
+            OptionStruct ret = new OptionStruct
+            {
+                seed = seed == 0 ? "" : seed.ToString(),
                 useSandboxTokenChecks = RandomBool(),
                 usePearlChecks = RandomBool(),
                 useEchoChecks = RandomBool(),
@@ -466,7 +472,21 @@ namespace RainWorldRandomizer
                 weaverChecks = RandomBool(),
             };
 
+            Random.state = prevState;
+            return ret;
+
             static bool RandomBool() => Random.value < 0.5f;
         }
+    }
+
+    /// <summary>
+    /// <see cref="OptionStruct"/> combined with slugcat and active DLC for sharing games
+    /// </summary>
+    public struct CompleteOptionStruct
+    {
+        public string slugcat;
+        public bool MSC;
+        public bool Watcher;
+        public OptionStruct options;
     }
 }

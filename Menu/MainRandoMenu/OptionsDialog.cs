@@ -29,6 +29,7 @@ public class OptionsDialog : Dialog, SelectOneButton.SelectOneButtonOwner
     private SimpleButton finishButton;
     
     // Vars
+    public bool failedToInitialize = false;
     public readonly Mode myMode;
     private int currentTab;
     private string slugcat;
@@ -130,9 +131,17 @@ public class OptionsDialog : Dialog, SelectOneButton.SelectOneButtonOwner
     {
         saveFile = file;
         this.saveOptionsCallback = saveOptionsCallback;
-        foreach (Tab tab in tabs)
+        try
         {
-            tab.PopulateFromSaveFile(file);
+            foreach (Tab tab in tabs)
+            {
+                tab.PopulateFromSaveFile(file);
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogError($"An Exception occured while populating OptionsDialog from a SaveFile:\n{e}");
+            failedToInitialize = true;
         }
     }
 
@@ -401,9 +410,11 @@ public class OptionsDialog : Dialog, SelectOneButton.SelectOneButtonOwner
 
         public override void PopulateFromSaveFile(SaveFile save)
         {
-            if (randomSpawnLabel is not null) randomSpawnLabel.text = save.startingDen.Equals("") 
-                ? Constants.SlugcatStartingRegion[new SlugcatStats.Name(save.slugcat)] 
-                : save.startingDen.Split('_')[0].ToUpperInvariant();
+            if (randomSpawnLabel is not null)
+                randomSpawnLabel.text = save.startingDen?.Equals("") ?? true
+                    ? Constants.SlugcatStartingRegion[new SlugcatStats.Name(save.slugcat)]
+                    : save.startingDen.Split('_')[0].ToUpperInvariant();
+            else options["RandomSpawn"].ValueBool = save.options.randomizeSpawnLocation;
             if (goalLabel is not null) goalLabel.text = save.options.goalCondition.ToString();
             if (options.TryGetValue("DeathLink", out Option opt1)) opt1.ValueBool = save.options.archipelagoDeathLink;
             if (options.TryGetValue("GateBehavior", out Option opt2)) opt2.ValueInt = (int)save.options.gateBehavior;

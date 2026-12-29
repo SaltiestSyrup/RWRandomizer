@@ -221,6 +221,7 @@ namespace RainWorldRandomizer
             Futile.atlasManager.LoadImage("illustrations/inv_thonk");
             Futile.atlasManager.LoadImage("illustrations/inv_ditto");
             Futile.atlasManager.LoadImage("illustrations/inv_glitch");
+            Futile.atlasManager.LoadImage("illustrations/import_scug");
             // Texture2D texture2D = new(0, 0);
             // texture2D.LoadRawTextureData(File.ReadAllBytes(AssetManager.ResolveFilePath("illustrations/randomizerpage.png")));
             // texture2D.filterMode = FilterMode.Point;

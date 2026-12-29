@@ -120,6 +120,8 @@ namespace RainWorldRandomizer.Menu
                 new ConfigurableInfo("Stop player sent chat messages from showing up in game", null, "",
                     ["Don't Notify Chat Messages"]));
 
+            // --- Cosmetic Configs ---
+            
             RandoOptions.textClientCosmeticConfig = config.Bind<string>("_TextClient", "");
             ConnectInfoEntry.HostNameConfig = config.Bind<string>("_HostName", "archipelago.gg",
                 new ConfigurableInfo("", null, "", ["Host Name"]));

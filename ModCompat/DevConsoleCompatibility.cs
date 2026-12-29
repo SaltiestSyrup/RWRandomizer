@@ -1,6 +1,7 @@
 using System.Linq;
 using DevConsole;
 using DevConsole.Commands;
+using Newtonsoft.Json;
 using RainWorldRandomizer.Generation;
 using UnityEngine;
 
@@ -30,6 +31,22 @@ public static class DevConsoleCompatibility
 
         new CommandBuilder("archipelago_send_goal")
             .Run(_ => ArchipelagoConnection.SendCompletion())
+            .Register();
+        
+        new CommandBuilder("rando_test_serialize")
+            .Run(_ =>
+            {
+                CompleteOptionStruct options = new CompleteOptionStruct
+                {
+                    slugcat = "White",
+                    MSC = true,
+                    Watcher = true,
+                    options = OptionStruct.FromRandom(8)
+                };
+                string serialized = JsonConvert.SerializeObject(options);
+                GameConsole.WriteLine(serialized);
+                Plugin.Log.LogDebug(serialized);
+            })
             .Register();
     }
 
