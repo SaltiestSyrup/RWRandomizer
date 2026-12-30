@@ -119,7 +119,6 @@ namespace RainWorldRandomizer
         /// <summary>
         /// Make Sandbox tokens spawn regardless of meta unlocks
         /// </summary>
-        /// TODO Test this for normal and dev tokens
         private static void ILRoomLoaded(ILContext il)
         {
             ILCursor c = new(il);

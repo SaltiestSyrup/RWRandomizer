@@ -1,6 +1,6 @@
 {
-    "id": "salty_syrup.check_randomizer_beta",
-    "name": "Randomizer (+ Archipelago) BETA",
+    "id": "salty_syrup.check_randomizer",
+    "name": "Randomizer (+ Archipelago)",
     "version": "1.7.0",
     "target_game_version": "v1.11.8",
     "authors": "SaltySyrup, alphappy",

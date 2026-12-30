@@ -90,15 +90,8 @@ namespace RainWorldRandomizer
             {
                 try
                 {
-                    // TODO DELETE SECOND PART AFTER BETA
-                    string path = File.Exists(Path.Combine(
-                        ModManager.InstalledMods.FirstOrDefault(m => m.id == "salty_syrup.check_randomizer")?.NewestPath ?? "",
-                        $"saved_game_{currentSlugcat.value}_{SaveTracker.OrigSaveSlot}.txt"))
-                        ? Path.Combine(
-                            ModManager.InstalledMods.First(m => m.id == "salty_syrup.check_randomizer").NewestPath,
-                            $"saved_game_{currentSlugcat.value}_{SaveTracker.OrigSaveSlot}.txt") 
-                        : Path.Combine(ModManager.ActiveMods.First(m => m.id == Plugin.PLUGIN_GUID).NewestPath,
-                            $"saved_game_{currentSlugcat.value}_{SaveTracker.OrigSaveSlot}.txt");
+                    string path = Path.Combine(ModManager.ActiveMods.First(m => m.id == Plugin.PLUGIN_GUID).NewestPath,
+                        $"saved_game_{currentSlugcat.value}_{SaveTracker.OrigSaveSlot}.txt");
                     
                     SaveFile file = SaveManager
                         .LoadLegacyStandaloneSavedGame(path);
@@ -272,7 +265,6 @@ namespace RainWorldRandomizer
         {
             if (base.LocationExists(location)) return true;
 
-            // TODO: Remove 1.4 backwards compat in 1.6
             // Backwards compat for pre-1.4 save files
             // As of 1.4, tokens and pearls have their origin region appended to the end.
             // This is not the case when loading pre-1.4 files, so it needs to be checked for

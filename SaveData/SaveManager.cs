@@ -33,21 +33,9 @@ namespace RainWorldRandomizer
 
         public static List<SaveFile> LoadAllLegacyStandaloneSaves()
         {
-            //return File.Exists(Path.Combine(ModManager.ActiveMods.First(m => m.id == Plugin.PLUGIN_GUID).NewestPath, $"ap_save_{seed}_{slotName}.json"))
-            // || File.Exists(Path.Combine(, $"ap_save_{seed}_{slotName}.json"));
-
             List<string> fileNames = Directory
                 .EnumerateFiles(ModManager.ActiveMods.First(m => m.id == Plugin.PLUGIN_GUID).NewestPath)
                 .ToList();
-
-            // TODO DELETE SECOND PART AFTER BETA
-            if (ModManager.InstalledMods
-                    .FirstOrDefault(m => m.id == "salty_syrup.check_randomizer")?.NewestPath is not null)
-            {
-                fileNames.AddRange(Directory
-                    .EnumerateFiles(ModManager.InstalledMods
-                        .FirstOrDefault(m => m.id == "salty_syrup.check_randomizer")!.NewestPath));
-            }
 
             List<SaveFile> saves = [];
 
@@ -218,11 +206,7 @@ namespace RainWorldRandomizer
         /// </summary>
         public static bool HasLegacySave(string seed, string slotName)
         {
-            // TODO DELETE SECOND PART AFTER BETA
-            return File.Exists(Path.Combine(Plugin.Mod.NewestPath, $"ap_save_{seed}_{slotName}.json"))
-                   || File.Exists(Path.Combine(ModManager.InstalledMods.FirstOrDefault(m =>
-                           m.id == "salty_syrup.check_randomizer")?.NewestPath ?? "",
-                       $"ap_save_{seed}_{slotName}.json"));
+            return File.Exists(Path.Combine(Plugin.Mod.NewestPath, $"ap_save_{seed}_{slotName}.json"));
         }
 
         public static void DestroyLegacySave(string seed, string slotName, string slugcat, int saveSlot)
@@ -238,22 +222,6 @@ namespace RainWorldRandomizer
             {
                 File.Move(Path.Combine(mainPath, $"item_delivery_{slugcat}_{saveSlot}.txt"),
                     Path.Combine(mainPath, $"item_delivery_{slugcat}_{saveSlot}_OLD.txt"));
-            }
-
-            // TODO DELETE THIS AFTER BETA
-            string origModPath = ModManager.InstalledMods.FirstOrDefault(m => m.id == "salty_syrup.check_randomizer")
-                ?.NewestPath;
-            if (origModPath is null) return;
-            if (File.Exists(Path.Combine(origModPath, $"ap_save_{seed}_{slotName}.json")))
-            {
-                File.Move(Path.Combine(origModPath, $"ap_save_{seed}_{slotName}.json"),
-                    Path.Combine(origModPath, $"ap_save_{seed}_{slotName}_OLD.json"));
-            }
-
-            if (File.Exists(Path.Combine(origModPath, $"item_delivery_{slugcat}_{saveSlot}.txt")))
-            {
-                File.Move(Path.Combine(origModPath, $"item_delivery_{slugcat}_{saveSlot}.txt"),
-                    Path.Combine(origModPath, $"item_delivery_{slugcat}_{saveSlot}_OLD.txt"));
             }
         }
 
@@ -271,22 +239,6 @@ namespace RainWorldRandomizer
                 File.Move(Path.Combine(mainPath, $"item_delivery_{slugcat}_{slot}.txt"),
                     Path.Combine(mainPath, $"item_delivery_{slugcat}_{slot}_OLD.txt"));
             }
-
-            // TODO DELETE THIS AFTER BETA
-            string origModPath = ModManager.InstalledMods.FirstOrDefault(m => m.id == "salty_syrup.check_randomizer")
-                ?.NewestPath;
-            if (origModPath is null) return;
-            if (File.Exists(Path.Combine(origModPath, $"saved_game_{slugcat.value}_{slot}.txt")))
-            {
-                File.Move(Path.Combine(origModPath, $"saved_game_{slugcat.value}_{slot}.txt"),
-                    Path.Combine(origModPath, $"saved_game_{slugcat.value}_{slot}_OLD.txt"));
-            }
-
-            if (File.Exists(Path.Combine(origModPath, $"item_delivery_{slugcat}_{slot}.txt")))
-            {
-                File.Move(Path.Combine(origModPath, $"item_delivery_{slugcat}_{slot}.txt"),
-                    Path.Combine(origModPath, $"item_delivery_{slugcat}_{slot}_OLD.txt"));
-            }
         }
 
         public static long GetLastIndexFromLegacy(string seed, string slotName)
@@ -295,10 +247,6 @@ namespace RainWorldRandomizer
 
             string path = Path.Combine(ModManager.InstalledMods.FirstOrDefault(m =>
                     m.id == "salty_syrup.check_randomizer")?.NewestPath ?? "", $"ap_save_{saveId}.json");
-            // TODO DELETE THIS AFTER BETA
-            if (!File.Exists(path))
-                path = Path.Combine(ModManager.ActiveMods.First(m =>
-                        m.id == Plugin.PLUGIN_GUID).NewestPath, $"ap_save_{saveId}.json");
 
             if (!File.Exists(path))
             {
@@ -319,10 +267,6 @@ namespace RainWorldRandomizer
             string path = Path.Combine(ModManager.InstalledMods.FirstOrDefault(m =>
                     m.id == "salty_syrup.check_randomizer")?.NewestPath ?? "",
                 $"item_delivery_{slugcat.value}_{saveSlot}.txt");
-            // TODO DELETE THIS AFTER BETA
-            if (!File.Exists(path))
-                path = Path.Combine(ModManager.ActiveMods.First(m =>
-                        m.id == Plugin.PLUGIN_GUID).NewestPath, $"item_delivery_{slugcat.value}_{saveSlot}.txt");
 
             if (!File.Exists(path))
                 return (itemQueue, trapQueue);
