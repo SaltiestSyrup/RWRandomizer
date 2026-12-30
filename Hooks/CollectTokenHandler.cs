@@ -6,12 +6,11 @@ using System.Collections.Generic;
 
 namespace RainWorldRandomizer
 {
-    public class CollectTokenHandler
+    public static class CollectTokenHandler
     {
-        public SlugcatStats.Name tokensLoadedFor = null;
-        public Dictionary<string, string[]> availableTokens = [];
+        public static Dictionary<SlugcatStats.Name, Dictionary<string, string[]>> AvailableTokens = [];
 
-        public void ApplyHooks()
+        public static void ApplyHooks()
         {
             On.CollectToken.AvailableToPlayer += OnTokenAvailableToPlayer;
             On.CollectToken.Pop += OnTokenPop;
@@ -33,7 +32,7 @@ namespace RainWorldRandomizer
             }
         }
 
-        public void RemoveHooks()
+        public static void RemoveHooks()
         {
             On.CollectToken.AvailableToPlayer -= OnTokenAvailableToPlayer;
             On.CollectToken.Pop -= OnTokenPop;
@@ -51,19 +50,20 @@ namespace RainWorldRandomizer
         /// <summary>
         /// Constructs a list of all tokens that can be collected for a given slugcat
         /// </summary>
-        public void LoadAvailableTokens(RainWorld rainWorld, SlugcatStats.Name slugcat)
+        public static void LoadAvailableTokens(RainWorld rainWorld, SlugcatStats.Name slugcat)
         {
-            availableTokens.Clear();
+            AvailableTokens[slugcat] = [];
             List<string> allRegions = Region.GetFullRegionOrder();
 
-            for (int i = 0; i < allRegions.Count; i++)
+            foreach (var region in allRegions)
             {
                 List<string> idsToAdd = [];
-                string regionLower = allRegions[i].ToLowerInvariant();
+                string regionLower = region.ToLowerInvariant();
 
                 foreach (var token in rainWorld.regionBlueTokens[regionLower])
                 {
-                    if (rainWorld.regionBlueTokensAccessibility[regionLower][rainWorld.regionBlueTokens[regionLower].IndexOf(token)].Contains(slugcat))
+                    if (rainWorld.regionBlueTokensAccessibility[regionLower]
+                        [rainWorld.regionBlueTokens[regionLower].IndexOf(token)].Contains(slugcat))
                     {
                         idsToAdd.Add(token.value);
                     }
@@ -71,7 +71,8 @@ namespace RainWorldRandomizer
 
                 foreach (var token in rainWorld.regionGoldTokens[regionLower])
                 {
-                    if (rainWorld.regionGoldTokensAccessibility[regionLower][rainWorld.regionGoldTokens[regionLower].IndexOf(token)].Contains(slugcat))
+                    if (rainWorld.regionGoldTokensAccessibility[regionLower]
+                        [rainWorld.regionGoldTokens[regionLower].IndexOf(token)].Contains(slugcat))
                     {
                         idsToAdd.Add($"L-{token.value}");
                     }
@@ -79,7 +80,8 @@ namespace RainWorldRandomizer
 
                 foreach (var token in rainWorld.regionRedTokens[regionLower])
                 {
-                    if (rainWorld.regionRedTokensAccessibility[regionLower][rainWorld.regionRedTokens[regionLower].IndexOf(token)].Contains(slugcat))
+                    if (rainWorld.regionRedTokensAccessibility[regionLower]
+                        [rainWorld.regionRedTokens[regionLower].IndexOf(token)].Contains(slugcat))
                     {
                         idsToAdd.Add($"S-{token.value}");
                     }
@@ -87,35 +89,37 @@ namespace RainWorldRandomizer
 
                 foreach (var token in rainWorld.regionGreenTokens[regionLower])
                 {
-                    if (rainWorld.regionGreenTokensAccessibility[regionLower][rainWorld.regionGreenTokens[regionLower].IndexOf(token)].Contains(slugcat))
+                    if (rainWorld.regionGreenTokensAccessibility[regionLower]
+                        [rainWorld.regionGreenTokens[regionLower].IndexOf(token)].Contains(slugcat))
                     {
                         idsToAdd.Add(token.value);
                     }
                 }
 
-                availableTokens.Add(allRegions[i], [.. idsToAdd]);
+                AvailableTokens[slugcat].Add(region, [.. idsToAdd]);
             }
-            tokensLoadedFor = slugcat;
         }
 
         /// <summary>
         /// Detect token collection
         /// </summary>
-        public void OnTokenPop(On.CollectToken.orig_Pop orig, CollectToken self, Player player)
+        private static void OnTokenPop(On.CollectToken.orig_Pop orig, CollectToken self, Player player)
         {
             orig(self, player);
+            if (!Plugin.RandomizerActive) return;
 
             // Prevent TextPrompt from being issued.
             if (RandoOptions.DisableTokenPopUps) self.anythingUnlocked = false;
 
-            string tokenString = TokenToLocationName(self.placedObj.data as CollectToken.CollectTokenData, self.room.abstractRoom.name);
+            string tokenString = TokenToLocationName(self.placedObj.data as CollectToken.CollectTokenData,
+                self.room.abstractRoom.name);
             Plugin.RandoManager.GiveLocation(tokenString);
         }
 
         /// <summary>
         /// Make Sandbox tokens spawn regardless of meta unlocks
         /// </summary>
-        public void ILRoomLoaded(ILContext il)
+        private static void ILRoomLoaded(ILContext il)
         {
             ILCursor c = new(il);
 
@@ -124,14 +128,15 @@ namespace RainWorldRandomizer
             c.GotoNext(
                 x => x.MatchLdfld(typeof(RoomSettings).GetField(nameof(RoomSettings.placedObjects))),
                 x => x.MatchLdloc(out localVarIndex)
-                );
+            );
 
             // sandbox
             c.GotoNext(
                 MoveType.After,
                 x => x.MatchCallOrCallvirt(typeof(PlayerProgression.MiscProgressionData)
-                    .GetMethod(nameof(PlayerProgression.MiscProgressionData.GetTokenCollected), [typeof(string), typeof(bool)]))
-                );
+                    .GetMethod(nameof(PlayerProgression.MiscProgressionData.GetTokenCollected),
+                        [typeof(string), typeof(bool)]))
+            );
 
             InjectHasTokenCheck();
 
@@ -139,18 +144,20 @@ namespace RainWorldRandomizer
             c.GotoNext(
                 MoveType.After,
                 x => x.MatchCallOrCallvirt(typeof(PlayerProgression.MiscProgressionData)
-                    .GetMethod(nameof(PlayerProgression.MiscProgressionData.GetTokenCollected), [typeof(MultiplayerUnlocks.SlugcatUnlockID)]))
-                );
+                    .GetMethod(nameof(PlayerProgression.MiscProgressionData.GetTokenCollected),
+                        [typeof(MultiplayerUnlocks.SlugcatUnlockID)]))
+            );
 
             InjectHasTokenCheck();
 
             // broadcasts
             ILLabel broadcastJump = null;
-            c.GotoNext(x => x.MatchLdfld(typeof(DeathPersistentSaveData).GetField(nameof(DeathPersistentSaveData.chatlogsRead))));
+            c.GotoNext(x =>
+                x.MatchLdfld(typeof(DeathPersistentSaveData).GetField(nameof(DeathPersistentSaveData.chatlogsRead))));
             c.GotoNext(
                 MoveType.After,
                 x => x.MatchBrfalse(out broadcastJump)
-                );
+            );
 
             c.Emit(OpCodes.Ldarg_0);
             c.Emit(OpCodes.Ldloc, localVarIndex);
@@ -161,29 +168,31 @@ namespace RainWorldRandomizer
             c.GotoNext(
                 MoveType.After,
                 x => x.MatchCallOrCallvirt(typeof(PlayerProgression.MiscProgressionData)
-                    .GetMethod(nameof(PlayerProgression.MiscProgressionData.GetTokenCollected), [typeof(MultiplayerUnlocks.SafariUnlockID)]))
-                );
+                    .GetMethod(nameof(PlayerProgression.MiscProgressionData.GetTokenCollected),
+                        [typeof(MultiplayerUnlocks.SafariUnlockID)]))
+            );
 
             InjectHasTokenCheck();
 
             // developer
-            ILLabel devJumpTrue = null;
             ILLabel devJumpFalse = null;
             // After last if check at 2C9E
             c.GotoNext(
                 MoveType.After,
                 x => x.MatchCallOrCallvirt(typeof(Options).GetMethod(nameof(Options.DeveloperCommentaryLocalized))),
                 x => x.MatchBrfalse(out devJumpFalse)
-                );
-            devJumpTrue = c.MarkLabel();
+            );
+            ILLabel devJumpTrue = c.MarkLabel();
 
             // After checking if object is dev token at 2C70
             c.GotoPrev(
                 MoveType.After,
-                x => x.MatchLdsfld(typeof(MoreSlugcatsEnums.PlacedObjectType).GetField(nameof(MoreSlugcatsEnums.PlacedObjectType.DevToken))),
+                x => x.MatchLdsfld(
+                    typeof(MoreSlugcatsEnums.PlacedObjectType).GetField(nameof(MoreSlugcatsEnums.PlacedObjectType
+                        .DevToken))),
                 x => x.MatchCallOrCallvirt(out _),
                 x => x.MatchBrfalse(out _)
-                );
+            );
 
             // After we know this is a dev token, check if it is randomized and not found.
             // Ignore developer commentary setting and localization check
@@ -192,6 +201,7 @@ namespace RainWorldRandomizer
             c.EmitDelegate(AlreadyHasToken);
             c.Emit(OpCodes.Brfalse, devJumpTrue);
             c.Emit(OpCodes.Br, devJumpFalse);
+            return;
 
             // ---
             void InjectHasTokenCheck()
@@ -202,57 +212,68 @@ namespace RainWorldRandomizer
                 c.Emit(OpCodes.Ldloc, localVarIndex);
                 c.EmitDelegate(AlreadyHasToken);
             }
-        }
 
-        private bool AlreadyHasToken(Room room, int index)
-        {
-            string tokenString = TokenToLocationName(room.roomSettings.placedObjects[index].data as CollectToken.CollectTokenData, room.abstractRoom.name);
-            return Plugin.RandoManager.IsLocationGiven(tokenString) is true or null;
+            static bool AlreadyHasToken(Room room, int index)
+            {
+                if (!Plugin.RandomizerActive) // To get unmodified behavior, return false if dev token else true
+                    return room.roomSettings.placedObjects[index].type != MoreSlugcatsEnums.PlacedObjectType.DevToken;
+                string tokenString =
+                    TokenToLocationName(room.roomSettings.placedObjects[index].data as CollectToken.CollectTokenData,
+                        room.abstractRoom.name);
+                return Plugin.RandoManager.IsLocationGiven(tokenString) is true or null;
+            }
         }
 
         /// <summary>
         /// Prevent Dev tokens from getting instantly destroyed when spawned
         /// </summary>
-        private void CollectTokenUpdateIL(ILContext il)
+        private static void CollectTokenUpdateIL(ILContext il)
         {
             ILCursor c = new(il);
 
             // Get devToken property at 0010
             c.GotoNext(
                 MoveType.After,
-                x => x.MatchCallOrCallvirt(typeof(CollectToken).GetProperty(nameof(CollectToken.devToken)).GetGetMethod())
-                );
+                x => x.MatchCallOrCallvirt(typeof(CollectToken).GetProperty(nameof(CollectToken.devToken))
+                    .GetGetMethod())
+            );
 
             // If it never reads as a dev token it won't destroy it
-            c.Emit(OpCodes.Pop);
-            c.Emit(OpCodes.Ldc_I4_0);
+            c.EmitDelegate(OverwriteDevToken);
 
             // --- 
 
             // Get devToken property at 1040
             c.GotoNext(
                 MoveType.After,
-                x => x.MatchCallOrCallvirt(typeof(CollectToken).GetProperty(nameof(CollectToken.devToken)).GetGetMethod())
-                );
+                x => x.MatchCallOrCallvirt(typeof(CollectToken).GetProperty(nameof(CollectToken.devToken))
+                    .GetGetMethod())
+            );
 
             c.EmitDelegate(ExtendTokenRange);
+            return;
 
-            static bool ExtendTokenRange(bool origVal) => true;
+            static bool OverwriteDevToken(bool origVal) => Plugin.RandomizerActive ? false : origVal;
+            static bool ExtendTokenRange(bool origVal) => Plugin.RandomizerActive ? true : origVal;
         }
 
         /// <summary>
         /// Make tokens spawn as Inv, and make Dev tokens spawn
         /// </summary>
-        public bool OnTokenAvailableToPlayer(On.CollectToken.orig_AvailableToPlayer orig, CollectToken self)
+        private static bool OnTokenAvailableToPlayer(On.CollectToken.orig_AvailableToPlayer orig, CollectToken self)
         {
+            if (!Plugin.RandomizerActive) return orig(self);
             if (self.room.game.StoryCharacter is null) return false;
 
-            bool isInv = ModManager.MSC && self.room.game.StoryCharacter == MoreSlugcatsEnums.SlugcatStatsName.Sofanthiel;
-            bool shouldBeAvailable = (self.placedObj.data as CollectToken.CollectTokenData).availableToPlayers.Contains(self.room.game.StoryCharacter);
+            bool isInv = ModManager.MSC &&
+                         self.room.game.StoryCharacter == MoreSlugcatsEnums.SlugcatStatsName.Sofanthiel;
+            bool shouldBeAvailable =
+                (self.placedObj.data as CollectToken.CollectTokenData).availableToPlayers.Contains(self.room.game
+                    .StoryCharacter);
             return orig(self) || (shouldBeAvailable && (isInv || self.devToken));
         }
 
-        private void ILOverrideHiddenOrUnplayable(ILContext il)
+        private static void ILOverrideHiddenOrUnplayable(ILContext il)
         {
             ILCursor c = new(il);
 
@@ -260,47 +281,61 @@ namespace RainWorldRandomizer
             c.GotoNext(
                 MoveType.After,
                 x => x.MatchLdloc(out localIndex),
-                x => x.MatchCallOrCallvirt(typeof(SlugcatStats).GetMethod(nameof(SlugcatStats.HiddenOrUnplayableSlugcat)))
-                );
+                x => x.MatchCallOrCallvirt(
+                    typeof(SlugcatStats).GetMethod(nameof(SlugcatStats.HiddenOrUnplayableSlugcat)))
+            );
 
             c.Emit(OpCodes.Ldloc, localIndex);
             c.EmitDelegate(HiddenOrUnplayableAndNotInv);
+            return;
 
             static bool HiddenOrUnplayableAndNotInv(bool isHiddenOrUnplayable, SlugcatStats.Name slugcat)
             {
-                return isHiddenOrUnplayable && (!ModManager.MSC || slugcat != MoreSlugcatsEnums.SlugcatStatsName.Sofanthiel);
+                // This overrides regardless of if rando is enabled, because it's called outside of gameplay.
+                // Tokens are filtered out by unplayable like 3 different ways so this should have no effect
+                // outside of randomizer context.
+                return isHiddenOrUnplayable &&
+                       (!ModManager.MSC || slugcat != MoreSlugcatsEnums.SlugcatStatsName.Sofanthiel);
             }
         }
 
         /// <summary>
         /// If <see cref="RandoOptions.DisableTokenPopUps"/> is enabled, prevent chatlogs from happening.
         /// </summary>
-        private void Player_ProcessChatLog(ILContext il)
+        private static void Player_ProcessChatLog(ILContext il)
         {
             ILCursor c = new(il);
 
             // Prevent stun and mushroom effect (branch interception at 0026).
-            c.GotoNext(MoveType.After, x => x.MatchCallOrCallvirt(typeof(ExtEnum<ChatlogData.ChatlogID>).GetMethod("op_Inequality")));
-            bool PreventStun(bool prev) => prev && !RandoOptions.DisableTokenPopUps;
+            c.GotoNext(MoveType.After,
+                x => x.MatchCallOrCallvirt(typeof(ExtEnum<ChatlogData.ChatlogID>).GetMethod("op_Inequality")));
             c.EmitDelegate(PreventStun);
 
             // Prevent chatlog from being displayed (branch interception at 00b1).
-            c.GotoNext(MoveType.Before, x => x.MatchLdcI4(60));  // 00aa
-            int PreventChatlog(int prev) => RandoOptions.DisableTokenPopUps ? 59 : prev;
+            c.GotoNext(MoveType.Before, x => x.MatchLdcI4(60)); // 00aa
             c.EmitDelegate(PreventChatlog);
+            return;
+
+            static bool PreventStun(bool prev) =>
+                Plugin.RandomizerActive ? prev && !RandoOptions.DisableTokenPopUps : prev;
+
+            static int PreventChatlog(int prev) =>
+                Plugin.RandomizerActive && RandoOptions.DisableTokenPopUps ? 59 : prev;
         }
 
         /// <summary>
         /// If <see cref="RandoOptions.DisableTokenPopUps"/> is enabled, prevent Slugcat from being stopped by touching a chatlog token.
         /// </summary>
-        private void Player_InitChatLog(ILContext il)
+        private static void Player_InitChatLog(ILContext il)
         {
             ILCursor c = new(il);
 
             // Prevent the `for` loop from running (branch interception at 0038).
-            c.GotoNext(MoveType.Before, x => x.MatchConvI4());  // 0037
-            static int PreventStop(int prev) => RandoOptions.DisableTokenPopUps ? 0 : prev;
+            c.GotoNext(MoveType.Before, x => x.MatchConvI4()); // 0037
             c.EmitDelegate(PreventStop);
+            return;
+
+            static int PreventStop(int prev) => Plugin.RandomizerActive && RandoOptions.DisableTokenPopUps ? 0 : prev;
         }
 
         public static string TokenToLocationName(CollectToken.CollectTokenData data, string room)

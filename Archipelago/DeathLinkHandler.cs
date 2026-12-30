@@ -11,24 +11,27 @@ namespace RainWorldRandomizer
 {
     public static class DeathLinkHandler
     {
-        private static DeathLinkService service = null;
+        private static DeathLinkService _service;
 
         /// <summary>Cooldown to ensure we don't send a packet for a received death</summary>
-        private static int receiveDeathCooldown = 0;
+        private static int _receiveDeathCooldown;
+
         /// <summary>When True, the mod is waiting for a proper state to kill the player</summary>
-        private static bool deathPending = false;
-        private static bool lastDeathWasLink = false;
+        private static bool _deathPending;
+
+        private static bool _lastDeathWasLink;
+        private static int _graceCounter;
 
         public static bool Active
         {
             get
             {
-                return service is not null && ArchipelagoConnection.Session.ConnectionInfo.Tags.Contains("DeathLink");
+                return _service is not null && ArchipelagoConnection.Session.ConnectionInfo.Tags.Contains("DeathLink");
             }
             set
             {
-                if (value) service?.EnableDeathLink();
-                else service?.DisableDeathLink();
+                if (value) _service?.EnableDeathLink();
+                else _service?.DisableDeathLink();
             }
         }
 
@@ -57,27 +60,45 @@ namespace RainWorldRandomizer
 
         public static void Init(ArchipelagoSession session)
         {
-            service = session.CreateDeathLinkService();
-            service.OnDeathLinkReceived += OnReceiveDeath;
+            _service = session.CreateDeathLinkService();
+            _service.OnDeathLinkReceived += OnReceiveDeath;
         }
 
         public static void Reset()
         {
-            if (service is null) return;
-            service.OnDeathLinkReceived -= OnReceiveDeath;
-            service = null;
+            if (_service is null) return;
+            _service.OnDeathLinkReceived -= OnReceiveDeath;
+            _service = null;
         }
 
         private static void Kill(Creature player)
         {
             // This is the same effect played when Pebbles kills the player
-            player.room.PlaySound(SoundID.SS_AI_Give_The_Mark_Boom, player.mainBodyChunk, false, 1f, 0.5f + UnityEngine.Random.value * 0.5f);
+            player.room.PlaySound(SoundID.SS_AI_Give_The_Mark_Boom, player.mainBodyChunk, false, 1f,
+                0.5f + UnityEngine.Random.value * 0.5f);
             player.mainBodyChunk.vel += RWCustom.Custom.RNV() * 12f;
             for (int k = 0; k < 20; k++)
             {
-                player.room.AddObject(new Spark(player.mainBodyChunk.pos, RWCustom.Custom.RNV() * UnityEngine.Random.value * 40f, new Color(1f, 1f, 1f), null, 30, 120));
+                player.room.AddObject(new Spark(player.mainBodyChunk.pos,
+                    RWCustom.Custom.RNV() * UnityEngine.Random.value * 40f,
+                    new Color(1f, 1f, 1f), null, 30, 120));
             }
+
             player.Die();
+        }
+
+        private static void FakeoutKill(Creature player)
+        {
+            // This is the same effect played when Pebbles kills the player
+            player.room.PlaySound(SoundID.SS_AI_Give_The_Mark_Boom, player.mainBodyChunk, false, 0.4f,
+                0.5f + UnityEngine.Random.value * 0.5f);
+            player.mainBodyChunk.vel += RWCustom.Custom.RNV() * 6f;
+            for (int k = 0; k < 20; k++)
+            {
+                player.room.AddObject(new Spark(player.mainBodyChunk.pos,
+                    RWCustom.Custom.RNV() * UnityEngine.Random.value * 40f,
+                    new Color(1f, 1f, 1f), null, 30, 120));
+            }
         }
 
         private static void OnReceiveDeath(DeathLink deathLink)
@@ -88,30 +109,33 @@ namespace RainWorldRandomizer
                 || Plugin.Singleton.rainWorld.processManager.currentMainLoop is RainWorldGame)
             {
                 string deathMessage = deathLink.Cause ?? $"{deathLink.Source} has died!";
-                Plugin.Singleton.notifQueue.Enqueue(new MessageText(deathMessage));
-                receiveDeathCooldown = 40; // 1 second
-                deathPending = true;
+                Plugin.QueueNotify(new MessageText(
+                    [deathMessage, RandoOptions.archipelagoDLGraceCounter.Value > 0 
+                        ? $" ({RandoOptions.archipelagoDLGraceCounter.Value - _graceCounter - 1})" 
+                        : ""],
+                    [Color.white, Color.red]));
+                _receiveDeathCooldown = 40; // 1 second
+                _deathPending = true;
             }
             else
             {
-                Plugin.Log.LogInfo($"Ignoring DeathLink as main process is {Plugin.Singleton.rainWorld.processManager.currentMainLoop.GetType().Name}");
+                Plugin.Log.LogInfo(
+                    $"Ignoring DeathLink as main process is {Plugin.Singleton.rainWorld.processManager.currentMainLoop.GetType().Name}");
             }
         }
 
         private static void OnPlayerDie(On.RainWorldGame.orig_GoToDeathScreen orig, RainWorldGame self)
         {
-            if (!Active
-                || lastDeathWasLink
-                || receiveDeathCooldown > 0
-                || self.manager.upcomingProcess != null)
-            {
-                orig(self);
-                return;
-            }
             orig(self);
-
-            Plugin.Log.LogInfo("Sending DeathLink packet...");
-            service.SendDeathLink(new DeathLink(ArchipelagoConnection.playerName));
+            
+            if (Active
+                && !_lastDeathWasLink
+                && _receiveDeathCooldown <= 0
+                && self.manager.upcomingProcess == null)
+            {
+                Plugin.Log.LogInfo("Sending DeathLink packet...");
+                _service.SendDeathLink(new DeathLink(ArchipelagoConnection.playerName));
+            }
         }
 
         private static void OnRainWorldGameUpdate(On.RainWorldGame.orig_Update orig, RainWorldGame self)
@@ -119,41 +143,58 @@ namespace RainWorldRandomizer
             orig(self);
             if (self.GamePaused || !self.processActive) return;
 
-            if (deathPending
+            if (_deathPending
                 && self.FirstAlivePlayer?.realizedCreature is Player firstPlayer // Player exists
                 && firstPlayer.room != null // Player is in a room
                 && self.manager.fadeToBlack == 0 // The screen has fully faded in
                 && firstPlayer.controller == null) // There are no external forces controlling us
             {
-                deathPending = false;
+                _deathPending = false;
 
-                // Secret chance to kill a slugpup instead
-                foreach (var creature in firstPlayer.room.abstractRoom.creatures)
+                // If we are below grace threshold, increment grace and do fakeout kill.
+                if (_graceCounter < RandoOptions.archipelagoDLGraceCounter.Value - 1)
                 {
-                    if (creature.creatureTemplate.type == MoreSlugcatsEnums.CreatureTemplateType.SlugNPC
-                        && creature.state.alive
-                        && UnityEngine.Random.value < 0.2f)
+                    _graceCounter++;
+                    foreach (AbstractCreature abstractPlayer in self.AlivePlayers)
                     {
-                        Kill(creature.realizedCreature);
-                        return;
+                        // Make sure player is realized
+                        if (abstractPlayer.realizedCreature is Player player)
+                        {
+                            Plugin.Log.LogInfo("DeathLink Pretending to Kill Player...");
+                            FakeoutKill(player);
+                        }
                     }
                 }
-
-                lastDeathWasLink = true;
-                foreach (AbstractCreature abstractPlayer in self.AlivePlayers)
+                // Else if we find a pup to kill and RNG check passes
+                else if (firstPlayer.room.abstractRoom.creatures
+                             .FirstOrDefault(crit =>
+                                 crit.creatureTemplate.type == MoreSlugcatsEnums.CreatureTemplateType.SlugNPC
+                                 && crit.state.alive
+                                 && UnityEngine.Random.value < RandoOptions.archipelagoPupsBlockDL.Value)
+                         is AbstractCreature slugpup)
                 {
-                    // Make sure player is realized
-                    if (abstractPlayer.realizedCreature is Player player)
+                    Kill(slugpup.realizedCreature);
+                }
+                // Else reset grace and kill for real.
+                else
+                {
+                    _graceCounter = 0;
+                    _lastDeathWasLink = true;
+                    foreach (AbstractCreature abstractPlayer in self.AlivePlayers)
                     {
-                        Plugin.Log.LogInfo("Deathlink Killing Player...");
-                        Kill(player);
+                        // Make sure player is realized
+                        if (abstractPlayer.realizedCreature is Player player)
+                        {
+                            Plugin.Log.LogInfo("DeathLink Killing Player...");
+                            Kill(player);
+                        }
                     }
                 }
             }
 
             // Cooldown Counter
-            if (receiveDeathCooldown > 0) receiveDeathCooldown--;
-            else if (deathPending) receiveDeathCooldown = 40;
+            if (_receiveDeathCooldown > 0) _receiveDeathCooldown--;
+            else if (_deathPending) _receiveDeathCooldown = 40;
         }
 
         // TODO: DeathLink deaths currently still display karma decreasing animation even when overwritten
@@ -167,12 +208,12 @@ namespace RainWorldRandomizer
                 x => x.MatchLdarg(0),
                 x => x.MatchLdfld(typeof(DeathPersistentSaveData).GetField(nameof(DeathPersistentSaveData.karma))),
                 x => x.MatchLdcI4(1)
-                );
+            );
 
             c.EmitDelegate<Func<int, int>>((orig) =>
             {
-                bool preventDeath = RandoOptions.archipelagoPreventDLKarmaLoss.Value && lastDeathWasLink;
-                lastDeathWasLink = false;
+                bool preventDeath = RandoOptions.archipelagoPreventDLKarmaLoss.Value && _lastDeathWasLink;
+                _lastDeathWasLink = false;
                 return preventDeath ? 0 : 1;
             });
         }

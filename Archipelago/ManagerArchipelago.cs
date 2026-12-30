@@ -4,16 +4,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using RainWorldRandomizer.Menu;
+using RainWorldRandomizer.SaveData;
 
 namespace RainWorldRandomizer
 {
     public class ManagerArchipelago : ManagerBase
     {
-        public bool locationsLoaded = false;
-        public bool gameCompleted = false;
+        private bool locationsLoaded;
+        public bool gameCompleted;
 
         // Mapping AP item names to the string IDs the mod uses for items
         public static Dictionary<string, string> ClientNameToAPItem = [];
+
         // Have name comparisons ignore case for backwards compat with 1.5 
         public static Dictionary<string, string> APItemToClientName = new(StringComparer.InvariantCultureIgnoreCase);
 
@@ -23,42 +25,46 @@ namespace RainWorldRandomizer
             {
                 Plugin.Log.LogError("Tried to start AP campaign without first connecting to server");
                 isRandomizerActive = false;
-                Plugin.Singleton.notifQueue.Enqueue(new MessageText("Archipelago failed to start: Not connected to a server", UnityEngine.Color.red));
+                Plugin.QueueNotify(
+                    new MessageText("Archipelago failed to start: Not connected to a server", UnityEngine.Color.red));
             }
 
             base.StartNewGameSession(storyGameCharacter, continueSaved);
-            LoadAPLocationDicts();
-
+            currentSeed = ArchipelagoConnection.generationSeed;
+            LoadAPItemNames();
+            
             // Verify slugcat
             if (storyGameCharacter != ArchipelagoConnection.Slugcat)
             {
                 Plugin.Log.LogError("Selected campaign does not match archipelago options." +
-                    $"\n Chosen campaign: {storyGameCharacter}" +
-                    $"\n Chosen AP option: {ArchipelagoConnection.Slugcat}");
+                                    $"\n Chosen campaign: {storyGameCharacter}" +
+                                    $"\n Chosen AP option: {ArchipelagoConnection.Slugcat}");
                 isRandomizerActive = false;
-                Plugin.Singleton.notifQueue.Enqueue(new MessageText("Archipelago failed to start: Selected campaign does not match archipelago options.", UnityEngine.Color.red));
+                Plugin.QueueNotify(new MessageText(
+                    "Archipelago failed to start: Selected campaign does not match archipelago options.",
+                    UnityEngine.Color.red));
                 return;
             }
 
             // Load save file
             SaveManager.ClearScoutedLocationCache();
-            
-            string saveId = $"{ArchipelagoConnection.generationSeed}_{ArchipelagoConnection.playerName}";
+
             try
             {
-                // TODO: There should be some validation that the save game being loaded is the correct one for the AP slot
-                // Probably do this when integrating data into save file. Then we can mine save data to find if player is loading the correct save
-                if (SaveManager.IsThereAnAPSave(saveId)) LoadSave(saveId);
-                else CreateNewSave(saveId);
+                if (continueSaved)
+                    LoadSave(SaveTracker.CurrentRandomizerSlot);
+                else CreateNewSave();
             }
             catch (Exception e)
             {
                 Plugin.Log.LogError(e);
-                Plugin.Singleton.notifQueue.Enqueue(new MessageText("Archipelago failed to load or create save game. Some features may not function properly.", UnityEngine.Color.red));
+                Plugin.QueueNotify(new MessageText(
+                    "Archipelago failed to load or create save game. Some features may not function properly.",
+                    UnityEngine.Color.red));
             }
 
             // Ask for fresh items list if there isn't one waiting
-            if (!ArchipelagoConnection.waitingItemPackets.Any(p => p.Index == 0))
+            if (ArchipelagoConnection.waitingItemPackets.All(p => p.Index != 0))
             {
                 ArchipelagoConnection.SendSyncPacket();
             }
@@ -68,9 +74,14 @@ namespace RainWorldRandomizer
             {
                 Plugin.Log.LogError("Failed to initialize randomizer.");
                 isRandomizerActive = false;
-                Plugin.Singleton.notifQueue.Enqueue(new MessageText($"Randomizer failed to initialize. Check logs for details.", UnityEngine.Color.red));
+                Plugin.QueueNotify(
+                    new MessageText($"Randomizer failed to initialize. Check logs for details.",
+                        UnityEngine.Color.red));
                 return;
             }
+
+            // Set DeathLink flag
+            DeathLinkHandler.Active = RandoOptions.LoadedOptions.archipelagoDeathLink;
 
             isRandomizerActive = true;
             // All good, randomizer active
@@ -99,24 +110,42 @@ namespace RainWorldRandomizer
             passageTokensStatus.Clear();
         }
 
-        public void LoadSave(string saveId)
+        private void LoadSave(int saveSlot)
         {
-            SaveManager.APSave save = SaveManager.LoadAPSave(saveId);
-            ArchipelagoConnection.lastItemIndex = save.lastIndex;
-            locations = [.. save.locationsStatus.Select(kvp => new LocationInfo(kvp, true))];
+            if (!SaveManager.TryReadFromFile(saveSlot, out SaveFile file))
+            {
+                throw new FileNotFoundException();
+            }
+
+            RandoOptions.LoadedOptions = file.options;
+
+            // SaveManager.APSave save = SaveManager.LoadAPSave(saveId);
+            ArchipelagoConnection.lastItemIndex = file.lastItemIndex;
+            locations = [.. file.locationMap.Select(kvp => new LocationInfo(kvp.Key, kvp.Value.collected, true))];
             currentSlugcat = ArchipelagoConnection.Slugcat;
 
             SyncLocations();
 
-            // Load the item delivery queue from file as normal
-            (itemDeliveryQueue, pendingTrapQueue) = SaveManager.LoadItemQueue(ArchipelagoConnection.Slugcat, Plugin.Singleton.rainWorld.options.saveSlot);
-            lastItemDeliveryQueue = new(itemDeliveryQueue);
+            itemDeliveryQueue = [];
+            foreach (Unlock.Item item in file.pendingFiller.Select(f =>
+                         Unlock.IDToItem(f.id, f.isPearl)))
+            {
+                itemDeliveryQueue.Enqueue(item);
+            }
 
-            Plugin.Log.LogInfo($"Loaded save game {saveId}");
+            pendingTrapQueue = [];
+            foreach (TrapsHandler.Trap item in file.pendingTraps.Select(t => new TrapsHandler.Trap(t)))
+            {
+                pendingTrapQueue.Enqueue(item);
+            }
+
+            lastItemDeliveryQueue = new Queue<Unlock.Item>(Plugin.RandoManager.itemDeliveryQueue);
+
+            Plugin.Log.LogInfo($"Loaded save game {saveSlot}");
             locationsLoaded = true;
         }
 
-        public void CreateNewSave(string saveId)
+        private void CreateNewSave()
         {
             currentSlugcat = ArchipelagoConnection.Slugcat;
             locations.Clear();
@@ -126,13 +155,7 @@ namespace RainWorldRandomizer
             {
                 try
                 {
-                    //LocationInfo loc = new(locID);
-                    //string display = $"{IDToLocation[locID]} | {loc.internalName}";
-                    //if (IDToLocation[locID] == loc.internalName)
-                    //    Plugin.Log.LogDebug(display);
-                    //else
-                    //    Plugin.Log.LogError(display);
-                    locations.Add(new(locID));
+                    locations.Add(new LocationInfo(locID));
                 }
                 catch (Exception e)
                 {
@@ -143,13 +166,25 @@ namespace RainWorldRandomizer
             if (locations.Count == 0)
             {
                 Plugin.Log.LogError("Failed to create Archipelago save, no locations were written");
-                Plugin.Singleton.notifQueue.Enqueue(new MessageText(
+                Plugin.QueueNotify(new MessageText(
                     $"Failed to create new Archipelago save", UnityEngine.Color.red));
                 return;
             }
 
+            if (SaveManager.HasLegacySave(ArchipelagoConnection.generationSeed,
+                    ArchipelagoConnection.ConnectedSlotName))
+            {
+                (itemDeliveryQueue, pendingTrapQueue) =
+                    SaveManager.LoadItemQueue(currentSlugcat, SaveTracker.OrigSaveSlot);
+
+                lastItemDeliveryQueue = new Queue<Unlock.Item>(Plugin.RandoManager.itemDeliveryQueue);
+
+                SaveManager.DestroyLegacySave(ArchipelagoConnection.generationSeed,
+                    ArchipelagoConnection.ConnectedSlotName, currentSlugcat.value,
+                    SaveTracker.OrigSaveSlot);
+            }
+
             locationsLoaded = true;
-            SaveGame(false);
         }
 
         public void SyncLocations()
@@ -161,7 +196,7 @@ namespace RainWorldRandomizer
                 if (ArchipelagoConnection.Session.Locations.AllLocationsChecked.Contains(loc.archipelagoID))
                     loc.MarkCollected();
                 else if (ArchipelagoConnection.Session.Locations.AllMissingLocations.Contains(loc.archipelagoID)
-                    && loc.Collected)
+                         && loc.Collected)
                     offlineLocs.Add(loc.archipelagoID);
             }
 
@@ -176,9 +211,13 @@ namespace RainWorldRandomizer
         {
             if (ArchipelagoConnection.waitingItemPackets.Count == 0) return;
 
-            Archipelago.MultiClient.Net.Packets.ReceivedItemsPacket itemPacket = ArchipelagoConnection.waitingItemPackets.Dequeue();
+            Archipelago.MultiClient.Net.Packets.ReceivedItemsPacket itemPacket =
+                ArchipelagoConnection.waitingItemPackets.Dequeue();
+            
+            if (!ArchipelagoConnection.SocketConnected) return;
 
-            Plugin.Log.LogInfo($"Received items packet:");//. Index: {itemPacket.Index} | Last index: {ArchipelagoConnection.lastItemIndex} | Item count: {itemPacket.Items.Length}");
+            //. Index: {itemPacket.Index} | Last index: {ArchipelagoConnection.lastItemIndex} | Item count: {itemPacket.Items.Length}");
+            Plugin.Log.LogInfo($"Received items packet:");
 
             bool isNewInventory = false;
             if (itemPacket.Index == 0)
@@ -294,6 +333,9 @@ namespace RainWorldRandomizer
                         if (Plugin.Singleton.Game?.GetStorySession?.saveState is not null)
                             Plugin.Singleton.Game.GetStorySession.saveState.hasRobo = true;
                         break;
+                    case "Scavenger_Karma":
+                        _scavKarma++;
+                        break;
                     case "Disconnect_FP": // Backwards compat 1.5
                         _givenLongerCycles = true;
                         _givenPebblesOff = true;
@@ -316,7 +358,8 @@ namespace RainWorldRandomizer
                     case "Dial_Warp":
                         _givenRippleEggWarp = true;
                         if (Plugin.Singleton.Game?.GetStorySession?.saveState is not null)
-                            Plugin.Singleton.Game.GetStorySession.saveState.miscWorldSaveData.hasRippleEggWarpAbility = true;
+                            Plugin.Singleton.Game.GetStorySession.saveState.miscWorldSaveData.hasRippleEggWarpAbility =
+                                true;
                         break;
                     case "Weaver_Increment":
                         _weaverIncrements++;
@@ -329,7 +372,7 @@ namespace RainWorldRandomizer
 
         public bool InitializeSession(SlugcatStats.Name slugcat)
         {
-            if (ArchipelagoConnection.useRandomStart)
+            if (RandoOptions.RandomizeSpawnLocation)
             {
                 customStartDen = ArchipelagoConnection.desiredStartDen;
                 Plugin.Log.LogInfo($"Using randomized starting den: {customStartDen}");
@@ -340,11 +383,7 @@ namespace RainWorldRandomizer
             }
 
             // Populate region mapping for display purposes
-            foreach (string region in Region.GetFullRegionOrder())
-            {
-                if (!Plugin.ProperRegionMap.ContainsKey(region))
-                    Plugin.ProperRegionMap.Add(region, Region.GetProperRegionAcronym(SlugcatStats.SlugcatToTimeline(slugcat), region));
-            }
+            Plugin.SetupProperRegionMap(slugcat);
 
             return true;
         }
@@ -366,7 +405,7 @@ namespace RainWorldRandomizer
             if (!ArchipelagoConnection.SocketConnected)
             {
                 Plugin.Log.LogInfo($"Found location while offline: {location}");
-                Plugin.Singleton.notifQueue.Enqueue(new MessageText(
+                Plugin.QueueNotify(new MessageText(
                     $"Checked \"{loc.displayName}\""));
                 return;
             }
@@ -379,41 +418,33 @@ namespace RainWorldRandomizer
         // Thankfully, the only place that uses this is the spoiler menu, which can be re-written for AP
         public override Unlock GetUnlockAtLocation(string location) => null;
 
-        public void GiveCompletionCondition(ArchipelagoConnection.CompletionCondition condition)
+        public void GiveCompletionCondition(RandoOptions.CompletionCondition condition)
         {
-            if (gameCompleted || condition != ArchipelagoConnection.completionCondition) return;
+            if (gameCompleted || condition != RandoOptions.GoalCondition) return;
 
             gameCompleted = true;
             ArchipelagoConnection.SendCompletion();
             Plugin.Log.LogInfo("Game Complete!");
-            Plugin.Singleton.notifQueue.Enqueue(new MessageText("Game Complete!", UnityEngine.Color.green));
+            Plugin.QueueNotify(new MessageText("Game Complete!", UnityEngine.Color.green));
         }
 
         public override void SaveGame(bool saveCurrentState)
         {
-            SaveManager.WriteItemQueueToFile(
-                saveCurrentState ? itemDeliveryQueue : lastItemDeliveryQueue,
-                pendingTrapQueue,
-                currentSlugcat,
-                Plugin.Singleton.rainWorld.options.saveSlot);
-
             // Don't save if locations are not loaded
             if (!locationsLoaded) return;
 
             // Set locations the server says we found
             if (ArchipelagoConnection.Session is not null)
             {
-                foreach (LocationInfo loc in locations)
+                foreach (LocationInfo loc in locations
+                             .Where(loc => ArchipelagoConnection.Session.Locations.AllLocationsChecked
+                                 .Contains(loc.archipelagoID)))
                 {
-                    if (ArchipelagoConnection.Session.Locations.AllLocationsChecked.Contains(loc.archipelagoID))
-                        loc.MarkCollected();
+                    loc.MarkCollected();
                 }
             }
 
-            SaveManager.WriteAPSaveToFile(
-                $"{ArchipelagoConnection.generationSeed}_{ArchipelagoConnection.playerName}",
-                ArchipelagoConnection.lastItemIndex,
-                locations);
+            SaveManager.WriteToFile(Plugin.Singleton.rainWorld, this, saveCurrentState);
         }
 
         private struct APReadableNames(Dictionary<string, string> locations, Dictionary<string, string> items)
@@ -422,9 +453,13 @@ namespace RainWorldRandomizer
             public Dictionary<string, string> items = items;
         }
 
-        public static void LoadAPLocationDicts()
+        public static void LoadAPItemNames()
         {
-            string path = Path.Combine(ModManager.ActiveMods.First(m => m.id == Plugin.PLUGIN_GUID).NewestPath, $"ap_names_map.json");
+            // Already loaded, return
+            if (ClientNameToAPItem.Any()) return;
+
+            string path = Path.Combine(ModManager.ActiveMods.First(m => m.id == Plugin.PLUGIN_GUID).NewestPath,
+                $"ap_names_map.json");
 
             if (!File.Exists(path))
             {
@@ -432,40 +467,10 @@ namespace RainWorldRandomizer
                 return;
             }
 
-            //IDToLocation.Clear();
-            //LocationToID.Clear();
-            ClientNameToAPItem.Clear();
-            APItemToClientName.Clear();
-
             APReadableNames names = JsonConvert.DeserializeObject<APReadableNames>(File.ReadAllText(path));
-
-            //foreach (var kvp in names.locations)
-            //{
-            //    LocationInfo loc = new LocationInfo(kvp.Key, false, false);
-            //    string display = $"{kvp.Value} | {loc.displayName}";
-            //    if (kvp.Value == loc.displayName)
-            //        Plugin.Log.LogDebug(display);
-            //    else
-            //        Plugin.Log.LogError(display);
-            //}
-
-            // Create alternate datapackage with client names
-            //try
-            //{
-            //    IDToLocation = names.locations.Keys.ToDictionary((clientName)
-            //        => ArchipelagoConnection.Session.Locations.GetLocationIdFromName(ArchipelagoConnection.GAME_NAME, names.locations[clientName]));
-            //    foreach (var kvp in IDToLocation) LocationToID.Add(kvp.Value, kvp.Key);
-            //}
-            //catch (ArgumentException)
-            //{
-            //    // Argument exception happens when GetLocationIdFromName() returns the same ID (-1) multiple times
-            //    Plugin.Log.LogError("Failed to load datapackage location IDs. Datapackage is either missing or client is connected to an incompatible AP world.");
-            //}
-
-            // Create translation from AP item names to client ones.
-            // Would prefer to map to the numerical AP item IDs, but MultiClient doesn't provide an easy way to convert item names to ID
             ClientNameToAPItem = names.items;
-            foreach (var kvp in ClientNameToAPItem) APItemToClientName.Add(kvp.Value, kvp.Key);
+            foreach (KeyValuePair<string, string> kvp in ClientNameToAPItem)
+                APItemToClientName.Add(kvp.Value, kvp.Key);
         }
     }
 }

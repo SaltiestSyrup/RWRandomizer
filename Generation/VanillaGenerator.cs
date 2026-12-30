@@ -4,28 +4,21 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using RWCustom;
+using Watcher;
 using Random = System.Random;
 
 namespace RainWorldRandomizer.Generation
 {
-    public class VanillaGenerator
+    public class VanillaGenerator(SlugcatStats.Name slugcat, SlugcatStats.Timeline timeline, OptionStruct options)
     {
-        public const float OTHER_PROG_PLACEMENT_CHANCE = 0.2f;
-        /// <summary> Constant storing the ID for the Passage region </summary>
-        public const string PASSAGE_REG = "Passages";
-        /// <summary> Constant storing the ID for the Food Quest region </summary>
-        public const string FOODQUEST_REG = "FoodQuest";
-        /// <summary> Constant storing the ID for the Special region </summary>
-        public const string SPECIAL_REG = "Special";
+        private const float OTHER_PROG_PLACEMENT_CHANCE = 0.2f;
+
         /// <summary>
         /// Constant storing the ID for the dummy start region used with non-random starts
         /// </summary>
-        public const string START_REG = "StartDummy";
-
-        private SlugcatStats.Name slugcat;
-        private SlugcatStats.Timeline timeline;
+        public const string START_REG = "START";
 
         public enum GenerationStep
         {
@@ -37,7 +30,31 @@ namespace RainWorldRandomizer.Generation
             Complete,
             FailedGen
         }
-        public GenerationStep CurrentStage { get; private set; }
+
+        private Task generationThread;
+        public StringBuilder generationLog = new();
+
+        public OptionStruct options = options;
+
+        // Using inferior System.Random because it's instanced rather than static.
+        // UnityEngine.Random doesn't play well with threads
+        private Random randomState = new(options.seed != ""
+            ? options.seed.GetHashCode()
+            : UnityEngine.Random.Range(0, int.MaxValue));
+
+        private State state;
+        private List<Item> itemsToPlace = [];
+        public string customStartDen = "";
+        public string generationSeed = options.seed;
+
+        private Dictionary<string, RandoRegion> allRegions = [];
+        public HashSet<string> AllGates { get; private set; } = [];
+        public HashSet<string> UnplacedGates { get; private set; } = [];
+        public HashSet<string> AllPassages { get; private set; } = [];
+        public Dictionary<Location, Item> RandomizedGame { get; private set; } = [];
+
+        public GenerationStep CurrentStage { get; private set; } = GenerationStep.NotStarted;
+
         public bool InProgress
         {
             get
@@ -47,44 +64,10 @@ namespace RainWorldRandomizer.Generation
             }
         }
 
-        private Task generationThread;
-        private Random randomState;
+        public State GetState() => state;
 
-        private State state;
-        private List<Item> itemsToPlace = [];
-        private Dictionary<string, RandoRegion> allRegions = [];
-        public HashSet<string> AllGates { get; private set; }
-        public HashSet<string> UnplacedGates { get; private set; }
-        public HashSet<string> AllPassages { get; private set; }
-        public Dictionary<Location, Item> RandomizedGame { get; private set; }
-
-        public StringBuilder generationLog = new();
-        public string customStartDen = "";
-        public int generationSeed;
-        public bool logVerbose;
-
-
-        public VanillaGenerator(SlugcatStats.Name slugcat, SlugcatStats.Timeline timeline, int generationSeed = 0)
+        public Task BeginGeneration()
         {
-            this.slugcat = slugcat;
-            this.timeline = timeline;
-            CurrentStage = GenerationStep.NotStarted;
-
-            AllGates = [];
-            UnplacedGates = [];
-            AllPassages = [];
-            RandomizedGame = [];
-
-            // Initialize RNG
-            // Using inferior System.Random because it's instanced rather than static.
-            // UnityEngine.Random doesn't play well with threads
-            this.generationSeed = generationSeed;
-            randomState = new Random(generationSeed);
-        }
-
-        public Task BeginGeneration(bool logVerbose = false)
-        {
-            this.logVerbose = logVerbose;
             generationThread = new Task(Generate);
             generationThread.Start();
             return generationThread;
@@ -94,8 +77,14 @@ namespace RainWorldRandomizer.Generation
         {
             generationLog.AppendLine("Begin Generation");
             generationLog.AppendLine($"Playing as {slugcat}");
-            Stopwatch sw = Stopwatch.StartNew();
 
+            lock (Plugin.ProperRegionMap)
+            {
+                Plugin.SetupProperRegionMap(slugcat);
+            }
+            
+            Stopwatch sw = Stopwatch.StartNew();
+            
             InitializeState();
             ApplyRuleOverrides();
             DefineStartConditions();
@@ -117,338 +106,194 @@ namespace RainWorldRandomizer.Generation
         {
             generationLog.AppendLine("INITIALIZE STATE");
             CurrentStage = GenerationStep.InitializingState;
-            state = new State(slugcat, timeline, RandoOptions.StartMinimumKarma ? 0 : SlugcatStats.SlugcatStartingKarma(slugcat));
+            state = new State(slugcat, timeline, options);
+            bool isWatcher = ModManager.Watcher && slugcat == WatcherEnums.SlugcatStatsName.Watcher;
 
             // Load Tokens
-            if (RandoOptions.UseSandboxTokenChecks)
+            if (options.useSandboxTokenChecks)
             {
-                lock (Plugin.Singleton.collectTokenHandler)
+                lock (CollectTokenHandler.AvailableTokens)
                 {
-                    if (Plugin.Singleton.collectTokenHandler.tokensLoadedFor != slugcat)
+                    if (!CollectTokenHandler.AvailableTokens.ContainsKey(slugcat))
                     {
-                        Plugin.Singleton.collectTokenHandler.LoadAvailableTokens(Plugin.Singleton.rainWorld, slugcat);
+                        CollectTokenHandler.LoadAvailableTokens(Plugin.Singleton.rainWorld, slugcat);
                     }
                 }
             }
 
+            // Define start region
+            allRegions.Add(START_REG, new RandoRegion(START_REG, []));
+
             // Regions loop
-            bool regionKitEchoes = RandoOptions.UseEchoChecks && RegionKitCompatibility.Enabled;
-            bool doPearlLocations = RandoOptions.UsePearlChecks && (ModManager.MSC || slugcat != SlugcatStats.Name.Yellow);
-            bool spearBroadcasts = ModManager.MSC && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Spear && RandoOptions.UseSMBroadcasts;
-            List<string> slugcatRegions = [.. SlugcatStats.SlugcatStoryRegions(slugcat), .. SlugcatStats.SlugcatOptionalRegions(slugcat)];
+            List<string> slugcatRegions =
+                [.. SlugcatStats.SlugcatStoryRegions(slugcat), .. SlugcatStats.SlugcatOptionalRegions(slugcat)];
             // Add Metropolis to region list if option set
-            if (ModManager.MSC && RandoOptions.ForceOpenMetropolis) slugcatRegions.Add("LC");
+            if (ModManager.MSC && options.allowMetroForOthers) slugcatRegions.Add("LC");
+            // Daemon isn't a story or optional region for some reason
+            if (isWatcher) slugcatRegions.Add("WRSA");
             // Remove regions from logic
-            foreach (var region in CustomLogicBuilder.GetLogicForSlugcat(slugcat).blacklistedRegions)
+            foreach (KeyValuePair<string, CustomLogicBuilder.RulePatch> region
+                     in CustomLogicBuilder.GetLogicForSlugcat(slugcat).blacklistedRegions
+                         .Where(region => region.Value.Collapse()?.IsPossible(state) is not (false or null)))
             {
-                if (region.Value.Collapse()?.IsPossible(state) is false or null) continue;
                 slugcatRegions.Remove(region.Key);
                 generationLog.AppendLine($"Removed region {region.Key}");
             }
 
-            foreach (string regionShort in Region.GetFullRegionOrder())
+            List<string> rottableRegions = [];
+            foreach (string regionShort in Region.GetFullRegionOrder().Where(slugcatRegions.Contains))
             {
                 HashSet<Location> regionLocations = [];
 
-                // Filter out slugcat inaccessible regions unless there is a special rule defined
-                if (!slugcatRegions.Contains(regionShort)) continue;
-
-                string regionLower = regionShort.ToLowerInvariant();
-
-                // Add Echoes from RegionKit if present
-                if (regionKitEchoes && RegionKitCompatibility.RegionHasEcho(regionShort, slugcat))
+                // Create Echo locations
+                if (LocationHelpers.MakeEchoOrSpinningTopLocation(slugcat, regionShort) is Location loc)
                 {
-                    regionLocations.Add(new($"Echo-{regionShort}", Location.Type.Echo, new()));
+                    regionLocations.Add(loc);
                 }
 
                 // Create Pearl locations
-                if (doPearlLocations && Plugin.Singleton.rainWorld.regionDataPearls.ContainsKey(regionLower))
+                if (options.usePearlChecks && (ModManager.MSC || slugcat != SlugcatStats.Name.Yellow))
                 {
-                    for (int i = 0; i < Plugin.Singleton.rainWorld.regionDataPearls[regionLower].Count; i++)
-                    {
-                        if (Plugin.Singleton.rainWorld.regionDataPearlsAccessibility[regionLower][i].Contains(slugcat)
-                            && Plugin.Singleton.rainWorld.regionDataPearls[regionLower][i].value != "")
-                        {
-                            regionLocations.Add(new($"Pearl-{Plugin.Singleton.rainWorld.regionDataPearls[regionLower][i].value}-{regionShort}",
-                                Location.Type.Pearl, new()));
-                        }
-                    }
+                    regionLocations.UnionWith(LocationHelpers.MakePearlLocations(slugcat, regionShort));
                 }
 
                 // Create Token locations
-                if (RandoOptions.UseSandboxTokenChecks
-                    && Plugin.Singleton.collectTokenHandler.availableTokens.ContainsKey(regionShort))
+                if (options.useSandboxTokenChecks)
                 {
-                    foreach (string token in Plugin.Singleton.collectTokenHandler.availableTokens[regionShort])
-                    {
-                        string name = $"Token-{token}";
-                        if (token.Split('-').Length == 1) name += $"-{regionShort}";
-                        regionLocations.Add(new Location(name, Location.Type.Token, new()));
-                    }
+                    regionLocations.UnionWith(LocationHelpers.MakeTokenLocations(slugcat, regionShort));
                 }
 
                 // Create Broadcast locations
-                if (spearBroadcasts && Plugin.Singleton.rainWorld.regionGreyTokens.ContainsKey(regionLower))
+                if (ModManager.MSC
+                    && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Spear
+                    && options.useSMTokens)
                 {
-                    foreach (ChatlogData.ChatlogID token in Plugin.Singleton.rainWorld.regionGreyTokens[regionLower])
-                    {
-                        regionLocations.Add(new Location($"Broadcast-{token.value}-{regionShort}", Location.Type.Token, new()));
-                    }
+                    regionLocations.UnionWith(LocationHelpers.MakeBroadcastLocations(slugcat, regionShort));
                 }
 
                 // Create Dev token locations
-                if (ModManager.MSC && RandoOptions.UseDevTokenChecks && TokenCachePatcher.regionDevTokens.ContainsKey(regionLower))
+                if (ModManager.MSC && options.useDevTokenChecks)
                 {
-                    for (int i = 0; i < TokenCachePatcher.regionDevTokens[regionLower].Count; i++)
-                    {
-                        if (TokenCachePatcher.regionDevTokensAccessibility[regionLower][i].Contains(slugcat))
-                        {
-                            regionLocations.Add(new Location($"DevToken-{TokenCachePatcher.regionDevTokens[regionLower][i]}", Location.Type.Token, new()));
-                        }
-                    }
+                    regionLocations.UnionWith(LocationHelpers.MakeDevTokenLocations(slugcat, regionShort));
                 }
 
                 // Create Karma flower locations
-                if (slugcat != SlugcatStats.Name.Red && RandoOptions.UseKarmaFlowerChecks && TokenCachePatcher.regionKarmaFlowers.ContainsKey(regionLower))
+                if (slugcat != SlugcatStats.Name.Red && options.useKarmaFlowerChecks)
                 {
-                    for (int i = 0; i < TokenCachePatcher.regionKarmaFlowers[regionLower].Count; i++)
-                    {
-                        if (TokenCachePatcher.regionKarmaFlowersAccessibility[regionLower][i].Contains(slugcat))
-                        {
-                            regionLocations.Add(new Location($"Flower-{TokenCachePatcher.regionKarmaFlowers[regionLower][i]}", Location.Type.Flower, new()));
-                        }
-                    }
+                    regionLocations.UnionWith(LocationHelpers.MakeKarmaFlowerLocations(slugcat, regionShort));
+                }
+
+                if (isWatcher)
+                {
+                    regionLocations.UnionWith(LocationHelpers.MakeWarpLocations(regionShort));
                 }
 
                 // Find shelters
-                HashSet<string> shelters = [];
-                for (int i = 0; i < TokenCachePatcher.regionShelters[regionLower].Count; i++)
+                (HashSet<string> shelters, HashSet<Location> locs) =
+                    LocationHelpers.MakeShelters(timeline, regionShort, options.useShelterChecks);
+                regionLocations.UnionWith(locs);
+
+                // Replace shelters with warp destination rooms for Watcher
+                // (they determine where random start can be placed)
+                if (isWatcher)
                 {
-                    if (TokenCachePatcher.regionSheltersAccessibility[regionLower][i].Contains(timeline))
-                    {
-                        shelters.Add(TokenCachePatcher.regionShelters[regionLower][i]);
-                        // Create Shelter locations
-                        if (RandoOptions.UseShelterChecks)
-                        {
-                            regionLocations.Add(new Location($"Shelter-{TokenCachePatcher.regionShelters[regionLower][i]}", Location.Type.Shelter, new()));
-                        }
-                    }
+                    shelters = Custom.rainWorld.regionDynamicWarpTargets.TryGetValue(regionShort.ToLowerInvariant(),
+                        out List<string> targetRooms)
+                        ? targetRooms.Select(r => r.Split(':')[0]).ToHashSet()
+                        : [];
+
+                    if (!Region.HasSentientRotResistance(regionShort)) rottableRegions.Add(regionShort);
                 }
 
                 // Create region
-                allRegions[regionShort] = new(regionShort, regionLocations)
+                allRegions[regionShort] = new RandoRegion(regionShort, regionLocations)
                 {
                     shelters = shelters
                 };
             }
 
             // Create Gate items
-            foreach (string karmaLock in Plugin.Singleton.rainWorld.progression.karmaLocks)
+            (HashSet<string>, List<Item>) gatesTuple =
+                isWatcher
+                    ? ItemHelpers.MakeWarpConnections(allRegions, options)
+                    : ItemHelpers.MakeGateConnections(slugcat, allRegions);
+            AllGates.UnionWith(gatesTuple.Item1);
+            itemsToPlace.AddRange(gatesTuple.Item2);
+
+            // Passage Locations / Items
+            Dictionary<string, AccessRule> passageRules = LocationHelpers.CreatePassageRules(slugcat, options);
+            if (options.givePassageUnlocks)
             {
-                string gate = Regex.Split(karmaLock, " : ")[0];
-                string[] split = Regex.Split(gate, "_");
-                if (split.Length < 3) continue; // Ignore abnormal gates
-                string[] regionShorts = [split[1], split[2]];
-
-                // Skip if gate already accounted for
-                if (AllGates.Contains(gate)) continue;
-                // Gates that have to always be open to avoid softlocks
-
-                bool skipThisGate = false;
-                foreach (string regionShort in regionShorts)
-                {
-                    // If this region does not exist in the timeline
-                    // and is not an alias of an existing region, skip the gate
-                    string properRegionShort = Plugin.ProperRegionMap.TryGetValue(regionShort, out string alias) ? alias : regionShort;
-                    skipThisGate |= !allRegions.ContainsKey(properRegionShort);
-
-                    // If this gate is impossible to reach for the current slugcat, skip it
-                    skipThisGate |= TokenCachePatcher.GetRoomAccessibility(regionShort).TryGetValue(gate.ToLowerInvariant(), out List<SlugcatStats.Name> accessibleTo)
-                        && !accessibleTo.Contains(slugcat);
-                }
-
-                if (skipThisGate) continue;
-                regionShorts[0] = Plugin.ProperRegionMap[regionShorts[0]];
-                regionShorts[1] = Plugin.ProperRegionMap[regionShorts[1]];
-
-                // Create connection
-                // Gates defined as always open are given free passage,
-                // though there is likely a custom one-way definition
-                Connection connection = new(gate,
-                [
-                    allRegions[regionShorts[0]],
-                    allRegions[regionShorts[1]]
-                ], Constants.ForceOpenGates.Contains(gate) ? new AccessRule() : new GateAccessRule(gate));
-                connection.Create();
-
-                AllGates.Add(gate);
-
-                // Don't create items for gates that are always open
-                if (Constants.ForceOpenGates.Contains(gate)) continue;
-                itemsToPlace.Add(new Item(gate, Item.Type.Gate, Item.Importance.Progression));
+                itemsToPlace.AddRange([
+                    .. passageRules.Select(kv => new Item(kv.Key, Item.Type.Passage, Item.Importance.Useful))
+                ]);
             }
 
-            Dictionary<string, AccessRule> passageRules = CreatePassageRules();
-            if (RandoOptions.GivePassageItems)
+            if (options.usePassageChecks)
             {
-                itemsToPlace.AddRange([.. passageRules.Select(kv => new Item(kv.Key, Item.Type.Passage, Item.Importance.Filler))]);
-            }
-            if (RandoOptions.UsePassageChecks)
-            {
-                HashSet<Location> locs = [.. passageRules.Select(kv => new Location($"Passage-{kv.Key}", Location.Type.Passage, kv.Value))];
-                allRegions[PASSAGE_REG] = new RandoRegion(PASSAGE_REG, locs);
-            }
-
-            // Create Echo locations
-            if (RandoOptions.UseEchoChecks)
-            {
-                foreach (string echo in ExtEnumBase.GetNames(typeof(GhostWorldPresence.GhostID)))
-                {
-                    // No worry for duplicates from the RegionKit check,
-                    // as the HashSet should ignore duplicate additions
-                    if (!echo.Equals("NoGhost")
-                        && World.CheckForRegionGhost(slugcat, echo)
-                        && allRegions.ContainsKey(echo))
-                    {
-                        Location echoLoc = new($"Echo-{echo}", Location.Type.Echo, new());
-                        allRegions[echo].allLocations.Add(echoLoc);
-                    }
-                }
+                HashSet<Location> locs =
+                    [.. passageRules.Select(kv => new Location($"Passage-{kv.Key}", Location.Type.Passage, kv.Value))];
+                allRegions[RandoRegion.PASSAGE_REG] = new RandoRegion(RandoRegion.PASSAGE_REG, locs);
             }
 
             // Create Karma items
-            int karmaInPool = 8 - (RandoOptions.StartMinimumKarma ? 0 : SlugcatStats.SlugcatStartingKarma(slugcat));
-            karmaInPool += RandoOptions.ExtraKarmaIncreases;
+            int karmaInPool = isWatcher
+                ? 12
+                : 8 - (options.startMinKarma
+                    ? 0
+                    : SlugcatStats.SlugcatStartingKarma(slugcat));
+            karmaInPool += options.extraKarmaIncreases;
             for (int i = 0; i < karmaInPool; i++)
             {
-                itemsToPlace.Add(new Item("Karma", Item.Type.Karma, Item.Importance.Progression));
+                itemsToPlace.Add(isWatcher
+                    ? new Item("Ripple", Item.Type.Ripple, Item.Importance.Progression)
+                    : new Item("Karma", Item.Type.Karma, Item.Importance.Progression));
             }
 
             // Create Food Quest locations
-            if (ModManager.MSC && RandoOptions.UseFoodQuest)
+            if (ModManager.MSC && options.foodQuestBehavior >= RandoOptions.FoodQuestBehavior.Enabled)
             {
-                List<AccessRule> allGourmRules = [];
-                HashSet<Location> foodQuestLocs = [];
-                for (int i = 0; i < WinState.GourmandPassageTracker.Length; i++)
-                {
-                    // Skip if slugcat cannot consume this
-                    if (!Constants.SlugcatFoodQuestAccessibility[slugcat][i]) continue;
-
-                    WinState.GourmandTrackerData data = WinState.GourmandPassageTracker[i];
-                    // Creature food
-                    if (data.type == AbstractPhysicalObject.AbstractObjectType.Creature)
-                    {
-                        List<CreatureAccessRule> rules = [];
-                        foreach (CreatureTemplate.Type type in data.crits)
-                        {
-                            rules.Add(new CreatureAccessRule(type));
-                        }
-
-                        AccessRule rule;
-                        if (rules.Count > 1) rule = new CompoundAccessRule([.. rules], CompoundAccessRule.CompoundOperation.Any);
-                        else rule = rules[0];
-
-                        allGourmRules.Add(rule);
-                        foodQuestLocs.Add(new Location($"FoodQuest-{data.crits[0].value}", Location.Type.Food, rule));
-                    }
-                    // Item food
-                    else
-                    {
-                        AccessRule rule = new ObjectAccessRule(data.type);
-                        allGourmRules.Add(rule);
-                        foodQuestLocs.Add(new Location($"FoodQuest-{data.type.value}", Location.Type.Food, rule));
-                    }
-                }
-
-                allRegions.Add(FOODQUEST_REG, new(FOODQUEST_REG, foodQuestLocs));
-
-                if (RandoOptions.UsePassageChecks && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Gourmand)
-                {
-                    Location gourmPassage = new("Passage-Gourmand", Location.Type.Passage,
-                        new CompoundAccessRule([.. allGourmRules], CompoundAccessRule.CompoundOperation.All));
-                    allRegions[PASSAGE_REG].allLocations.Add(gourmPassage);
-                }
+                allRegions.Add(RandoRegion.FOODQUEST_REG,
+                    new RandoRegion(RandoRegion.FOODQUEST_REG,
+                        LocationHelpers.MakeFoodQuest(slugcat, options)));
             }
 
             // Create Special locations
-            if (RandoOptions.UseSpecialChecks)
+            if (options.useSpecialChecks)
             {
-                HashSet<Location> specialLocs = [];
+                allRegions.Add(RandoRegion.SPECIAL_REG, new RandoRegion(RandoRegion.SPECIAL_REG, []));
 
-                specialLocs.Add(new Location("Eat_Neuron", Location.Type.Story, new ObjectAccessRule(AbstractPhysicalObject.AbstractObjectType.SSOracleSwarmer)));
-
-                switch (slugcat.value)
+                foreach (KeyValuePair<string, HashSet<Location>> kvp in LocationHelpers.MakeSpecial(slugcat))
                 {
-                    // Normal Iterator goals
-                    case "White":
-                    case "Yellow":
-                    case "Gourmand":
-                    case "Sofanthiel":
-                        allRegions["SL"].allLocations.Add(new("Meet_LttM", Location.Type.Story, new("The_Mark")));
-                        allRegions["SS"].allLocations.Add(new("Meet_FP", Location.Type.Story, new()));
-                        break;
-                    // Spear finds LttM in LM
-                    case "Spear":
-                        allRegions["LM"].allLocations.Add(new("Meet_LttM_Spear", Location.Type.Story, new()));
-                        allRegions["SS"].allLocations.Add(new("Meet_FP", Location.Type.Story, new()));
-                        break;
-                    // Hunter Saves LttM, which is a seperate check
-                    case "Red":
-                        allRegions["SL"].allLocations.Add(new("Save_LttM", Location.Type.Story, new("Object-NSHSwarmer")));
-                        allRegions["SL"].allLocations.Add(new("Meet_LttM", Location.Type.Story, new("The_Mark")));
-                        allRegions["SS"].allLocations.Add(new("Meet_FP", Location.Type.Story, new()));
-                        break;
-                    // Artificer cannot meet LttM
-                    case "Artificer":
-                        allRegions["SS"].allLocations.Add(new("Meet_FP", Location.Type.Story, new()));
-                        break;
-                    // Rivulet does a murder in RM, seperate check
-                    case "Rivulet":
-                        allRegions["SL"].allLocations.Add(new("Meet_LttM", Location.Type.Story, new("The_Mark")));
-                        if (RandoOptions.UseEnergyCell)
-                        {
-                            allRegions["RM"].allLocations.Add(new("Kill_FP", Location.Type.Story, new()));
-                        }
-                        break;
-                    // Saint has 2 seperate checks for ascending
-                    case "Saint":
-                        allRegions["SL"].allLocations.Add(new("Ascend_LttM", Location.Type.Story, new KarmaAccessRule(10)));
-                        allRegions["CL"].allLocations.Add(new("Ascend_FP", Location.Type.Story, new KarmaAccessRule(10)));
-                        break;
+                    if (allRegions.TryGetValue(kvp.Key, out RandoRegion reg))
+                    {
+                        reg.allLocations.UnionWith(kvp.Value);
+                    }
+                    else
+                    {
+                        generationLog.AppendLine(
+                            $"WARNING: Tried to add special location(s) to non-existent region {kvp.Key}");
+                    }
                 }
+            }
 
-                allRegions.Add(SPECIAL_REG, new(SPECIAL_REG, specialLocs));
+            // Create Rot / Weaver locations & items
+            if (isWatcher)
+            {
+                if (options.spreadRotChecks)
+                {
+                    allRegions[RandoRegion.SPECIAL_REG].allLocations
+                        .UnionWith(LocationHelpers.MakeRotSpreadLocations(rottableRegions));
+                }
+                
+                if (options.weaverRandomized)
+                {
+                    itemsToPlace.AddRange(ItemHelpers.MakeWeaverItems());
+                }
             }
 
             // Create Special items
-            if (!ModManager.MSC || slugcat != MoreSlugcatsEnums.SlugcatStatsName.Saint)
-            {
-                itemsToPlace.Add(new Item("Neuron_Glow", Item.Type.Other, Item.Importance.Progression));
-                itemsToPlace.Add(new Item("The_Mark", Item.Type.Other, Item.Importance.Progression));
-            }
-
-            switch (slugcat.value)
-            {
-                case "Red":
-                    itemsToPlace.Add(new Item("Object-NSHSwarmer", Item.Type.Object, Item.Importance.Progression));
-                    itemsToPlace.Add(new Item("PearlObject-Red_stomach", Item.Type.Object, Item.Importance.Progression));
-                    break;
-                case "Artificer":
-                    itemsToPlace.Add(new Item("IdDrone", Item.Type.Other, Item.Importance.Progression));
-                    break;
-                case "Rivulet":
-                    if (RandoOptions.UseEnergyCell)
-                    {
-                        itemsToPlace.Add(new Item("Object-EnergyCell", Item.Type.Object, Item.Importance.Progression));
-                        itemsToPlace.Add(new Item("Longer_Cycles", Item.Type.Other, Item.Importance.Progression));
-                        itemsToPlace.Add(new Item("Disconnect_Pebbles", Item.Type.Other, Item.Importance.Filler));
-                    }
-                    break;
-                case "Spear":
-                    itemsToPlace.Add(new Item("PearlObject-Spearmasterpearl", Item.Type.Object, Item.Importance.Progression));
-                    itemsToPlace.Add(new Item("RewriteSpearPearl", Item.Type.Other, Item.Importance.Progression));
-                    break;
-            }
+            itemsToPlace.AddRange(ItemHelpers.MakeSpecialItems(slugcat, options));
 
             state.DefineLocs([.. allRegions.Values]);
         }
@@ -469,7 +314,7 @@ namespace RainWorldRandomizer.Generation
             generationLog.AppendLine("APPLY SPECIAL RULES");
 
             // Individual locations
-            foreach (var rule in customLogic.locationRules)
+            foreach (KeyValuePair<string, CustomLogicBuilder.RulePatch> rule in customLogic.locationRules)
             {
                 // Find the location by id and set its rule to the override
                 Location loc = state.AllLocations.FirstOrDefault(l => l.ID == rule.Key);
@@ -489,13 +334,15 @@ namespace RainWorldRandomizer.Generation
                 RandoRegion baseRegion = state.AllRegions.FirstOrDefault(r => r.ID == subBlueprint.baseRegion);
                 if (baseRegion is null)
                 {
-                    generationLog.AppendLine($"Skipping creating subregion in non-existing region {subBlueprint.baseRegion}");
+                    generationLog.AppendLine(
+                        $"Skipping creating subregion in non-existing region {subBlueprint.baseRegion}");
                     continue;
                 }
 
                 // Defined subregion locations / connections with invalid or not present IDs are simply ignored
                 HashSet<Location> locs = [.. state.AllLocations.Where(l => subBlueprint.locations.Contains(l.ID))];
-                HashSet<Connection> connections = [.. state.AllConnections.Where(l => subBlueprint.connections.Contains(l.ID))];
+                HashSet<Connection> connections =
+                    [.. state.AllConnections.Where(l => subBlueprint.connections.Contains(l.ID))];
                 HashSet<string> shelters = [.. state.AllShelters.Where(s => subBlueprint.shelters.Contains(s))];
 
                 state.DefineSubRegion(baseRegion, subBlueprint.ID, locs, connections, shelters, subBlueprint.rules);
@@ -509,7 +356,8 @@ namespace RainWorldRandomizer.Generation
                 RandoRegion regionB = state.AllRegions.FirstOrDefault(r => r.ID == connectionBlueprint.regions[1]);
                 if (regionA is null || regionB is null)
                 {
-                    generationLog.AppendLine($"Skipping creation of connection to non-existing region {connectionBlueprint.regions[0]} or {connectionBlueprint.regions[1]}");
+                    generationLog.AppendLine(
+                        $"Skipping creation of connection to non-existing region {connectionBlueprint.regions[0]} or {connectionBlueprint.regions[1]}");
                     continue;
                 }
 
@@ -541,55 +389,79 @@ namespace RainWorldRandomizer.Generation
         /// <exception cref="GenerationFailureException">Thrown if non-randomized starting den is invalid</exception>
         private void DefineStartConditions()
         {
-            RandoRegion startRegion = new(START_REG, []);
+            RandoRegion startRegion = allRegions[START_REG];
             List<Connection> connectionsToAdd = [];
 
-            if (state.RegionFromID(PASSAGE_REG) is not null)
+            if (state.RegionFromID(RandoRegion.PASSAGE_REG) is not null)
             {
-                connectionsToAdd.Add(new("TO_PASSAGES", [startRegion, state.RegionFromID(PASSAGE_REG)], new AccessRule()));
-            }
-            if (state.RegionFromID(SPECIAL_REG) is not null)
-            {
-                connectionsToAdd.Add(new("TO_SPECIAL", [startRegion, state.RegionFromID(SPECIAL_REG)], new AccessRule()));
-            }
-            if (state.RegionFromID(FOODQUEST_REG) is not null)
-            {
-                connectionsToAdd.Add(new("TO_FOOD_QUEST", [startRegion, state.RegionFromID(FOODQUEST_REG)], new AccessRule()));
+                connectionsToAdd.Add(new Connection("TO_PASSAGES",
+                    [startRegion, state.RegionFromID(RandoRegion.PASSAGE_REG)],
+                    new AccessRule()));
             }
 
-            if (RandoOptions.RandomizeSpawnLocation)
+            if (state.RegionFromID(RandoRegion.SPECIAL_REG) is not null)
+            {
+                connectionsToAdd.Add(new Connection("TO_SPECIAL",
+                    [startRegion, state.RegionFromID(RandoRegion.SPECIAL_REG)],
+                    new AccessRule()));
+            }
+
+            if (state.RegionFromID(RandoRegion.FOODQUEST_REG) is not null)
+            {
+                connectionsToAdd.Add(new Connection("TO_FOOD_QUEST",
+                    [startRegion, state.RegionFromID(RandoRegion.FOODQUEST_REG)],
+                    new AccessRule()));
+            }
+
+            if (options.randomizeSpawnLocation)
             {
                 // From state, find a random region that has at least one location, one shelter, and one connection that the player could leave with.
                 // Additionally filter out regions manually set to not be start regions
-                List<RandoRegion> contenderRegions = [.. state.AllRegions.Where(r =>
-                    r.allLocations.Count > 0
-                    && r.shelters.Count > 0
-                    && r.connections.Count > 0
-                    && r.connections.All(c => c.TravelPossible(state, r))
-                    && !CustomLogicBuilder.GetLogicForSlugcat(slugcat).blacklistedStarts.Contains(r.ID))];
+                List<RandoRegion> contenderRegions =
+                [
+                    .. state.AllRegions.Where(r =>
+                        r.allLocations.Count > 0
+                        && r.shelters.Count > 0
+                        && r.connections.Count > 0
+                        && r.connections.All(c => c.TravelPossible(state, r))
+                        && !CustomLogicBuilder.GetLogicForSlugcat(slugcat).blacklistedStarts.Contains(r.ID))
+                ];
                 RandoRegion chosenRegion = contenderRegions[randomState.Next(0, contenderRegions.Count)];
                 // Choose a random shelter within the chosen region
                 customStartDen = chosenRegion.shelters.ElementAt(randomState.Next(0, chosenRegion.shelters.Count));
                 connectionsToAdd.Add(new("START_PATH", [startRegion, chosenRegion], new AccessRule()));
 
-                generationLog.AppendLine($"Chosen {chosenRegion.ID} as random starting region, in shelter {customStartDen}");
+                generationLog.AppendLine(
+                    $"Chosen {chosenRegion.ID} as random starting region, in shelter {customStartDen}");
             }
             else
             {
                 // Find the default starting den within state's regions
-                RandoRegion destination = state.RegionOfShelter(Constants.SlugcatDefaultStartingDen[slugcat])
-                    ?? throw new GenerationFailureException($"Failed to define starting region for {slugcat}, no region has shelter {Constants.SlugcatDefaultStartingDen[slugcat]}");
-                customStartDen = Constants.SlugcatDefaultStartingDen[slugcat];
-                connectionsToAdd.Add(new("START_PATH", [startRegion, destination], new AccessRule()));
+                RandoRegion destination;
+                if (ModManager.Watcher && slugcat == WatcherEnums.SlugcatStatsName.Watcher)
+                {
+                    // TODO: Find a more elegant way to get Watcher starting region 
+                    destination = state.RegionFromID("WSKB");
+                }
+                else
+                {
+                    destination = state.RegionOfShelter(Constants.SlugcatDefaultStartingDen[slugcat])
+                                  ?? throw new GenerationFailureException(
+                                      $"Failed to define starting region for {slugcat}, no region has shelter {Constants.SlugcatDefaultStartingDen[slugcat]}");
+                }
 
-                generationLog.AppendLine($"Starting in default region {Constants.SlugcatStartingRegion[slugcat]}, in shelter {Constants.SlugcatDefaultStartingDen[slugcat]}");
+                customStartDen = Constants.SlugcatDefaultStartingDen[slugcat];
+                connectionsToAdd.Add(new Connection("START_PATH", [startRegion, destination], new AccessRule()));
+
+                generationLog.AppendLine(
+                    $"Starting in default region {Constants.SlugcatStartingRegion[slugcat]}, in shelter {Constants.SlugcatDefaultStartingDen[slugcat]}");
             }
 
             // Finalize connections
             connectionsToAdd.ForEach(c => c.Create());
 
-            state.AllRegions.Add(startRegion);
-            state.UnreachedRegions.Add(startRegion);
+            // state.AllRegions.Add(startRegion);
+            // state.UnreachedRegions.Add(startRegion);
             state.AllConnections.UnionWith(connectionsToAdd);
         }
 
@@ -603,37 +475,32 @@ namespace RainWorldRandomizer.Generation
             do
             {
                 anyPurged = false;
-                foreach (RandoRegion region in state.AllRegions.ToList())
+                foreach (RandoRegion region in state.AllRegions.ToList()
+                             .Where(region => !region.IsPossibleToReach(state)))
                 {
-                    if (!region.IsPossibleToReach(state))
-                    {
-                        generationLog.AppendLine($"Purged locations and connections for impossible subregion {region.ID}");
-                        state.PurgeRegion(region);
-                        anyPurged = true;
-                    }
+                    generationLog.AppendLine(
+                        $"Purged locations and connections for impossible subregion {region.ID}");
+                    state.PurgeRegion(region);
+                    anyPurged = true;
                 }
             } while (anyPurged);
 
             // Purge any impossible individual locations
-            foreach (Location loc in state.AllLocations.ToList())
+            foreach (Location loc in state.AllLocations.ToList()
+                         .Where(loc => !loc.accessRule.IsPossible(state)))
             {
-                if (!loc.accessRule.IsPossible(state))
-                {
-                    state.PurgeLocation(loc);
-                    generationLog.AppendLine($"Removed impossible location: {loc.ID}");
-                }
+                state.PurgeLocation(loc);
+                generationLog.AppendLine($"Removed impossible location: {loc.ID}");
             }
 
             // Log all logic
-            if (logVerbose)
+            generationLog.AppendLine("Full logic:");
+            foreach (RandoRegion region in state.AllRegions)
             {
-                generationLog.AppendLine("Full logic:");
-                foreach (RandoRegion region in state.AllRegions)
-                {
-                    generationLog.AppendLine($"\t{region}");
-                }
-                generationLog.AppendLine();
+                generationLog.AppendLine($"\t{region}");
             }
+
+            generationLog.AppendLine();
         }
 
         /// <summary>
@@ -647,24 +514,25 @@ namespace RainWorldRandomizer.Generation
         {
             generationLog.AppendLine("BALANCE ITEMS");
             CurrentStage = GenerationStep.BalancingItems;
-            generationLog.AppendLine($"Item balancing start with {state.AllLocations.Count} locations and {itemsToPlace.Count} items");
+            generationLog.AppendLine(
+                $"Item balancing start with {state.AllLocations.Count} locations and {itemsToPlace.Count} items");
 
             // Manage case where there are not enough locations for the amount of items in pool
             while (state.AllLocations.Count < itemsToPlace.Count)
             {
                 // Remove a passage token
-                IEnumerable<Item> passageTokens = itemsToPlace.Where(i => i.type == Item.Type.Passage);
-                if (passageTokens.Count() > ManagerVanilla.MIN_PASSAGE_TOKENS)
+                List<Item> passageTokens = itemsToPlace.Where(i => i.type == Item.Type.Passage).ToList();
+                if (passageTokens.Count > ManagerVanilla.MIN_PASSAGE_TOKENS)
                 {
                     itemsToPlace.Remove(passageTokens.First());
                     continue;
                 }
 
                 // Cannot remove more passages, unlock gates
-                IEnumerable<Item> gateItems = itemsToPlace.Where(i => i.type == Item.Type.Gate);
-                if (gateItems.Count() > 0)
+                List<Item> gateItems = itemsToPlace.Where(i => i.type is Item.Type.Gate or Item.Type.Warp).ToList();
+                if (gateItems.Any())
                 {
-                    Item item = gateItems.ElementAt(randomState.Next(gateItems.Count()));
+                    Item item = gateItems.ElementAt(randomState.Next(gateItems.Count));
                     itemsToPlace.Remove(item);
                     UnplacedGates.Add(item.id);
                     state.AddGate(item.ToString());
@@ -679,7 +547,7 @@ namespace RainWorldRandomizer.Generation
             }
 
             List<Item> itemsToAdd = [];
-            bool[] perksToAdd = RandoOptions.ExpeditionPerks;
+            bool[] perksToAdd = options.expeditionPerks;
 
             // If there is space in item pool, add whichever perks we have selected in options
             if (state.AllLocations.Count >= itemsToPlace.Count + perksToAdd.Count(b => b))
@@ -688,7 +556,8 @@ namespace RainWorldRandomizer.Generation
                 {
                     if (perksToAdd[i])
                     {
-                        itemsToAdd.Add(new(((ManagerBase.ExpeditionPerks)i).ToString(), Item.Type.ExpPerk, Item.Importance.Filler));
+                        itemsToAdd.Add(new Item(((ManagerBase.ExpeditionPerks)i).ToString(), Item.Type.ExpPerk,
+                            Item.Importance.Useful));
                     }
                 }
             }
@@ -698,19 +567,19 @@ namespace RainWorldRandomizer.Generation
             int damageUpsAdded = 0;
             while (state.AllLocations.Count > itemsToPlace.Count + itemsToAdd.Count)
             {
-                if (damageUpsAdded < RandoOptions.TotalDamageIncreases)
+                if (damageUpsAdded < options.numDamageIncreases)
                 {
-                    itemsToAdd.Add(new Item("DamageUpgrade", Item.Type.Other, Item.Importance.Filler));
+                    itemsToAdd.Add(new Item("Upgrade-SpearDamage", Item.Type.DmgUp, Item.Importance.Useful));
                     damageUpsAdded++;
                 }
                 else if (slugcat == SlugcatStats.Name.Red
-                    && hunterCyclesAdded < state.AllLocations.Count * RandoOptions.HunterCycleIncreaseDensity)
+                         && hunterCyclesAdded < state.AllLocations.Count * options.hunterCyclesDensity)
                 {
                     // Add cycle increases for Hunter
-                    itemsToAdd.Add(new Item("HunterCycles", Item.Type.Other, Item.Importance.Filler));
+                    itemsToAdd.Add(new Item("HunterCycles", Item.Type.Other, Item.Importance.Useful));
                     hunterCyclesAdded++;
                 }
-                else if (trapsAdded < state.AllLocations.Count * RandoOptions.TrapsDensity)
+                else if (trapsAdded < state.AllLocations.Count * options.trapsDensity)
                 {
                     // Add trap items
                     itemsToAdd.Add(Item.RandomTrapItem(ref randomState));
@@ -728,7 +597,8 @@ namespace RainWorldRandomizer.Generation
                 itemsToPlace.AddRange(itemsToAdd);
             }
 
-            generationLog.AppendLine($"Item balancing ended with {state.AllLocations.Count} locations and {itemsToPlace.Count} items");
+            generationLog.AppendLine(
+                $"Item balancing ended with {state.AllLocations.Count} locations and {itemsToPlace.Count} items");
         }
 
         /// <summary>
@@ -756,49 +626,51 @@ namespace RainWorldRandomizer.Generation
                 // Additionally includes other progression to spread them throughout play
                 List<Item> placeableGates = [];
                 List<Item> placeableOtherProg = [];
-                foreach (Item i in itemsToPlace)
+                foreach (Item i in itemsToPlace.Where(i => i.importance == Item.Importance.Progression))
                 {
-                    if (i.importance == Item.Importance.Progression)
+                    if (i.type is Item.Type.Gate or Item.Type.Warp)
                     {
-                        if (i.type == Item.Type.Gate)
-                        {
-                            string[] gate = Regex.Split(i.id, "_");
-                            if (state.Gates.Contains(i.id)) continue;
+                        if (state.Gates.Contains(i.id)) continue;
 
-                            // If there is a Connection associated with this gate ID
-                            // and exactly one side is currently reachable, then consider this gate placeable.
-                            if (state.AllConnections.Any(c => c.ID == i.id && c.ConnectedStatus == Connection.ConnectedLevel.OneReached))
+                        // If there is a Connection associated with this gate ID
+                        // and exactly one side is currently reachable, then consider this gate placeable.
+                        if (state.AllConnections.Any(c =>
+                                c.ID == i.id && c.ConnectedStatus == Connection.ConnectedLevel.OneReached))
                             //(state.HasRegion(Plugin.ProperRegionMap[gate[1]]) ^ state.HasRegion(Plugin.ProperRegionMap[gate[2]]))
-                            {
-                                placeableGates.Add(i);
-                            }
-                        }
-                        else
                         {
-                            placeableOtherProg.Add(i);
+                            placeableGates.Add(i);
                         }
                     }
+                    else
+                    {
+                        placeableOtherProg.Add(i);
+                    }
                 }
+
                 // Determine which type of prog to place
                 bool useOtherProgThisCycle;
                 if (placeableOtherProg.Count == 0) useOtherProgThisCycle = false;
                 else if (placeableGates.Count == 0) useOtherProgThisCycle = true;
                 // If we have locations to spare, chance to place less important "misc" progression
-                else useOtherProgThisCycle = state.AvailableLocations.Count > 5 && randomState.NextDouble() < OTHER_PROG_PLACEMENT_CHANCE;
+                else
+                    useOtherProgThisCycle = state.AvailableLocations.Count > 5 &&
+                                            randomState.NextDouble() < OTHER_PROG_PLACEMENT_CHANCE;
                 List<Item> placeableProg = useOtherProgThisCycle ? placeableOtherProg : placeableGates;
 
                 // Check if we have failed
                 if (state.AvailableLocations.Count == 0 || placeableProg.Count == 0)
                 {
                     string errorMessage = $"Ran out of " +
-                        $"{(placeableProg.Count == 0 ? "placeable progression" : "possible locations")}.";
+                                          $"{(placeableProg.Count == 0 ? "placeable progression" : "possible locations")}.";
                     generationLog.AppendLine($"ERROR: {errorMessage}");
 
                     generationLog.AppendLine("Failed to connect to:");
                     foreach (RandoRegion region in state.UnreachedRegions)
                     {
-                        generationLog.AppendLine($"\t{(Plugin.RegionNamesMap.TryGetValue(region.ID, out string name) ? name : region.ID)}");
+                        generationLog.AppendLine(
+                            $"\t{(Plugin.RegionNamesMap.TryGetValue(region.ID, out string name) ? name : region.ID)}");
                     }
+
                     CurrentStage = GenerationStep.FailedGen;
                     throw new GenerationFailureException(errorMessage);
                 }
@@ -809,7 +681,7 @@ namespace RainWorldRandomizer.Generation
                 RandomizedGame.Add(chosenLocation, chosenItem);
 
                 // Update state with the new prog we added
-                if (chosenItem.type == Item.Type.Gate) state.AddGate(chosenItem.id);
+                if (chosenItem.type is Item.Type.Gate or Item.Type.Warp) state.AddGate(chosenItem.id);
                 else state.AddOtherProgItem(chosenItem.id);
 
                 itemsToPlace.Remove(chosenItem);
@@ -819,10 +691,8 @@ namespace RainWorldRandomizer.Generation
             generationLog.AppendLine("PROGRESSION STEP 2");
 
             // Place the remaining progression items indiscriminately
-            List<Item> placeableProg2 = [.. itemsToPlace.Where((i) =>
-            {
-                return i.importance == Item.Importance.Progression;
-            })];
+            List<Item> placeableProg2 =
+                [.. itemsToPlace.Where(i => i.importance == Item.Importance.Progression)];
             do
             {
                 // Detect possible failure
@@ -830,11 +700,12 @@ namespace RainWorldRandomizer.Generation
                 {
                     generationLog.AppendLine($"ERROR: Ran out of possible locations");
 
-                    generationLog.AppendLine("Failed to aquire access to:");
+                    generationLog.AppendLine("Failed to acquire access to:");
                     foreach (Location loc in state.UnreachedLocations)
                     {
                         generationLog.AppendLine($"\t{loc.ID}; {loc.accessRule}");
                     }
+
                     CurrentStage = GenerationStep.FailedGen;
                     throw new GenerationFailureException("Ran out of possible locations");
                 }
@@ -848,26 +719,25 @@ namespace RainWorldRandomizer.Generation
 
                 // Update state with the new prog we added
                 // Gates won't give any new locations by this point
-                if (chosenItem.type == Item.Type.Gate) state.AddGate(chosenItem.id);
+                if (chosenItem.type is Item.Type.Gate or Item.Type.Warp) state.AddGate(chosenItem.id);
                 else state.AddOtherProgItem(chosenItem.id);
 
                 itemsToPlace.Remove(chosenItem);
                 generationLog.AppendLine($"Placed progression \"{chosenItem.id}\" at {chosenLocation.ID}");
-            }
-            while (placeableProg2.Count > 0);
+            } while (placeableProg2.Count > 0);
 
             if (state.UnreachedLocations.Count > 0)
             {
                 generationLog.AppendLine($"ERROR: Progression step ended with impossible locations");
-                generationLog.AppendLine("Failed to aquire access to:");
+                generationLog.AppendLine("Failed to acquire access to:");
                 foreach (Location loc in state.UnreachedLocations)
                 {
                     generationLog.AppendLine($"\t{loc.ID}; {loc.accessRule}");
                 }
+
                 CurrentStage = GenerationStep.FailedGen;
                 throw new GenerationFailureException("Failed to reach all locations");
             }
-
         }
 
         /// <summary>
@@ -898,7 +768,7 @@ namespace RainWorldRandomizer.Generation
             if (CurrentStage != GenerationStep.Complete) return null;
 
             Dictionary<string, Unlock> output = [];
-            foreach (var placement in RandomizedGame)
+            foreach (KeyValuePair<Location, Item> placement in RandomizedGame)
             {
                 if (!output.ContainsKey(placement.Key.ID))
                 {
@@ -909,223 +779,55 @@ namespace RainWorldRandomizer.Generation
                     Plugin.Log.LogWarning($"Tried to place double location: {placement.Key.ID}");
                 }
             }
+
             return output;
         }
 
         public static Unlock ItemToUnlock(Item item)
         {
-            Unlock.UnlockType outputType = null;
-            switch (item.type)
+            Unlock.UnlockType outputType = item.type switch
             {
-                case Item.Type.Gate:
-                    outputType = Unlock.UnlockType.Gate;
-                    break;
-                case Item.Type.Passage:
-                    outputType = Unlock.UnlockType.Token;
-                    break;
-                case Item.Type.Karma:
-                    outputType = Unlock.UnlockType.Karma;
-                    break;
-                case Item.Type.Object:
-                    if (item.id.StartsWith("PearlObject-")) outputType = Unlock.UnlockType.ItemPearl;
-                    else outputType = Unlock.UnlockType.Item;
-                    break;
-                case Item.Type.Trap:
-                    outputType = Unlock.UnlockType.Trap;
-                    break;
-                case Item.Type.ExpPerk:
-                    outputType = Unlock.UnlockType.ExpeditionPerk;
-                    break;
-                case Item.Type.Other:
-                    if (ExtEnumBase.TryParse(typeof(Unlock.UnlockType), item.id, false, out ExtEnumBase type))
-                    {
-                        outputType = (Unlock.UnlockType)type;
-                    }
-                    else
-                    {
-                        Plugin.Log.LogError($"ItemToUnlock could not find matching UnlockType for {item.id}");
-                        return null;
-                    }
-                    break;
+                Item.Type.Gate => Unlock.UnlockType.Gate,
+                Item.Type.Warp => Unlock.UnlockType.Warp,
+                Item.Type.Passage => Unlock.UnlockType.Token,
+                Item.Type.Karma => Unlock.UnlockType.Karma,
+                Item.Type.Ripple => Unlock.UnlockType.Ripple,
+                Item.Type.Object => item.id.StartsWith("PearlObject-")
+                    ? Unlock.UnlockType.ItemPearl
+                    : Unlock.UnlockType.Item,
+                Item.Type.Trap => Unlock.UnlockType.Trap,
+                Item.Type.ExpPerk => Unlock.UnlockType.ExpeditionPerk,
+                Item.Type.DmgUp => Unlock.UnlockType.DamageUpgrade,
+                Item.Type.Other when ExtEnumBase.TryParse(typeof(Unlock.UnlockType), item.id, false,
+                    out ExtEnumBase type) => (Unlock.UnlockType)type,
+                _ => null
+            };
+
+            if (outputType is null)
+            {
+                Plugin.Log.LogError($"ItemToUnlock could not find matching UnlockType for {item.id}");
+                return null;
             }
 
-            if (outputType == Unlock.UnlockType.Item)
+            return outputType.value switch
             {
-                return new Unlock(Unlock.UnlockType.Item, Unlock.IDToItem(item.id.Substring(7)));
-            }
-            if (outputType == Unlock.UnlockType.ItemPearl)
-            {
-                return new Unlock(Unlock.UnlockType.ItemPearl, Unlock.IDToItem(item.id.Substring(12), true));
-            }
-            return new Unlock(outputType, item.id);
-        }
-
-        public Dictionary<string, AccessRule> CreatePassageRules()
-        {
-            Dictionary<string, AccessRule> passageRules = [];
-
-            bool motherUnlocked = ModManager.MSC && (Plugin.Singleton.rainWorld.progression.miscProgressionData.beaten_Gourmand_Full || MoreSlugcats.MoreSlugcats.chtUnlockSlugpups.Value);
-            bool canFindSlugpups = slugcat == SlugcatStats.Name.White || slugcat == SlugcatStats.Name.Red || (ModManager.MSC && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Gourmand);
-
-            foreach (string passage in ExtEnumBase.GetNames(typeof(WinState.EndgameID)))
-            {
-                // Skip over impossible passages
-                switch (passage)
-                {
-                    // Gourmand is handled later
-                    case "Gourmand":
-                        continue;
-                    case "Mother":
-                        if (!motherUnlocked || !canFindSlugpups) continue;
-                        break;
-                    case "Chieftain":
-                        if (ModManager.MSC && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Artificer) continue;
-                        break;
-                    case "Monk":
-                    case "Saint":
-                        // Much simpler to exclude from logic than to figure out what's reasonable
-                        if (slugcat == SlugcatStats.Name.Red) continue;
-                        if (ModManager.MSC
-                            && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Spear
-                            || slugcat == MoreSlugcatsEnums.SlugcatStatsName.Artificer) continue;
-                        break;
-                    case "Hunter":
-                    case "Outlaw":
-                    case "DragonSlayer":
-                        if (ModManager.MSC && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Saint) continue;
-                        break;
-                    case "Scholar":
-                        if (ModManager.MSC)
-                        {
-                            if (slugcat == MoreSlugcatsEnums.SlugcatStatsName.Saint
-                                || slugcat == MoreSlugcatsEnums.SlugcatStatsName.Sofanthiel) continue;
-                        }
-                        else
-                        {
-                            if (slugcat == SlugcatStats.Name.Yellow) continue;
-                        }
-                        break;
-                }
-
-                AccessRule accessRule = new();
-                AccessRule survivorRule = new KarmaAccessRule(5);
-                switch (passage)
-                {
-                    case "Martyr":
-                        accessRule = new CompoundAccessRule(AccessRuleConstants.Regions,
-                            CompoundAccessRule.CompoundOperation.AtLeast, 5);
-                        break;
-                    case "Mother":
-                        // TODO: Add better check for pup regions if we find another use for property file parsing to justify it
-                        // Surely there's a pup spawnable region within a group of 5.
-                        // The correct way to do this is by reading pup spawn chances from region properties files,
-                        // but it does not feel worth parsing those every OnModsInit just for this one rule
-                        accessRule = new CompoundAccessRule(AccessRuleConstants.Regions,
-                            CompoundAccessRule.CompoundOperation.AtLeast, 5);
-                        break;
-                    case "Pilgrim":
-                        accessRule = new CompoundAccessRule(
-                            [.. SlugcatStats.SlugcatStoryRegions(slugcat)
-                                .Where(r => World.CheckForRegionGhost(slugcat, r))
-                                .Select(r => new RegionAccessRule(r))],
-                            CompoundAccessRule.CompoundOperation.All);
-                        break;
-                    case "Survivor":
-                        accessRule = survivorRule;
-                        break;
-                    case "DragonSlayer":
-                        accessRule = new CompoundAccessRule(AccessRuleConstants.Lizards,
-                            CompoundAccessRule.CompoundOperation.AtLeast, 6);
-                        break;
-                    case "Friend":
-                        accessRule = new CompoundAccessRule(AccessRuleConstants.Lizards,
-                            CompoundAccessRule.CompoundOperation.Any);
-                        break;
-                    case "Traveller":
-                        accessRule = new CompoundAccessRule(
-                            [.. SlugcatStats.SlugcatStoryRegions(slugcat)
-                                .Select(r => new RegionAccessRule(r))],
-                            CompoundAccessRule.CompoundOperation.All);
-                        break;
-                    case "Chieftain":
-                        accessRule = new CreatureAccessRule(CreatureTemplate.Type.Scavenger);
-                        break;
-                    case "Hunter":
-                        // Hunter passage for carnivores is easy pretty much anywhere,
-                        // check for a single food object to ensure we aren't in SS or some similar region
-                        int foodCount = AccessRuleConstants.strictCarnivores.Contains(slugcat) ? 1 : 3;
-                        accessRule = new CompoundAccessRule(
-                            [
-                                survivorRule,
-                                new CompoundAccessRule(AccessRuleConstants.HunterFoods,
-                                    CompoundAccessRule.CompoundOperation.AtLeast, foodCount)
-                            ],
-                            CompoundAccessRule.CompoundOperation.All);
-                        break;
-                    case "Monk":
-                        accessRule = new CompoundAccessRule(
-                            [
-                                survivorRule, 
-                                new CompoundAccessRule(AccessRuleConstants.MonkFoods,
-                                    CompoundAccessRule.CompoundOperation.AtLeast, 3)
-                            ], 
-                            CompoundAccessRule.CompoundOperation.All);
-                        break;
-                    case "Nomad":
-                        accessRule = new CompoundAccessRule(AccessRuleConstants.Regions,
-                            CompoundAccessRule.CompoundOperation.AtLeast, 4);
-                        break;
-                    case "Outlaw":
-                        // Outlaw creatures aren't filtered exceptionally well,
-                        // so the requirements are higher to compensate
-                        accessRule = new CompoundAccessRule(
-                            [
-                                survivorRule,
-                                new CompoundAccessRule(AccessRuleConstants.OutlawCrits,
-                                    CompoundAccessRule.CompoundOperation.AtLeast, 8)
-                            ],
-                            CompoundAccessRule.CompoundOperation.All);
-                        break;
-                    case "Saint":
-                        // Use same rule as Monk because they're fairly similar.
-                        // Realistically the passage is easier than this
-                        accessRule = new CompoundAccessRule(
-                            [
-                                survivorRule,
-                                new CompoundAccessRule(AccessRuleConstants.MonkFoods,
-                                    CompoundAccessRule.CompoundOperation.AtLeast, 3)
-                            ],
-                            CompoundAccessRule.CompoundOperation.All);
-                        break;
-                    case "Scholar":
-                        List<AccessRule> rules =
-                        [
-                            survivorRule,
-                            new AccessRule("The_Mark"),
-                            new CompoundAccessRule(AccessRuleConstants.Regions,
-                                CompoundAccessRule.CompoundOperation.AtLeast, 4)
-                        ];
-                        if (slugcat == SlugcatStats.Name.White || slugcat == SlugcatStats.Name.Yellow
-                            || (ModManager.MSC && slugcat == MoreSlugcatsEnums.SlugcatStatsName.Gourmand))
-                        {
-                            rules.Add(new RegionAccessRule("SL"));
-                        }
-                        accessRule = new CompoundAccessRule([.. rules],
-                            CompoundAccessRule.CompoundOperation.All);
-                        break;
-                }
-
-                passageRules[passage] = accessRule;
-            }
-
-            return passageRules;
+                "Item" => new Unlock(Unlock.UnlockType.Item, Unlock.IDToItem(item.id.Substring(7)),
+                    importance: (Unlock.Importance)item.importance),
+                "ItemPearl" => new Unlock(Unlock.UnlockType.ItemPearl, Unlock.IDToItem(item.id.Substring(12), true),
+                    importance: (Unlock.Importance)item.importance),
+                _ => new Unlock(outputType, item.id, importance: (Unlock.Importance)item.importance)
+            };
         }
 
         public class GenerationFailureException : Exception
         {
-            public GenerationFailureException() : base() { }
+            public GenerationFailureException()
+            {
+            }
 
-            public GenerationFailureException(string error) : base(error) { }
+            public GenerationFailureException(string error) : base(error)
+            {
+            }
         }
     }
 }

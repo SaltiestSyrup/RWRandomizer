@@ -19,6 +19,7 @@ namespace RainWorldRandomizer
     {
         private const string AP_VERSION = "0.6.6";
         public const string GAME_NAME = "Rain World";
+
         private static readonly string[] REQUIRED_SLOT_DATA =
         [
             "which_campaign",
@@ -32,36 +33,26 @@ namespace RainWorldRandomizer
             "checks_foodquest_accessibility",
         ];
 
-        public static bool HasConnected = false;
-        public static bool CurrentlyConnecting = false;
-        public static bool ReceivedSlotData = false;
+        public static bool HasConnected;
+        public static bool CurrentlyConnecting;
+        public static bool ReceivedSlotData;
+
         public static bool SocketConnected => Session?.Socket.Connected is true;
 
+        // Stores the last info used to connect. Stays set after disconnection.
+        public static string ConnectedHostName;
+        public static int ConnectedPort;
+        public static string ConnectedSlotName;
+        public static string ConnectedPassword;
+
         // Ported settings from slot data
+        public static OptionStruct ConnectedOptions = new();
         public static Version WorldVersion;
-        public static bool IsMSC;
-        public static bool IsWatcher;
         public static SlugcatStats.Name Slugcat;
-        public static bool useRandomStart;
         public static string desiredStartDen = "";
-        public static CompletionCondition completionCondition;
-        public static Plugin.GateBehavior gateBehavior;
-        public static EchoLowKarmaDifficulty echoDifficulty;
-        /// <summary> Passage Progress without Survivor </summary>
-        public static PPwSBehavior PPwS;
-        public static FoodQuestBehavior foodQuest;
+
         /// <summary> A bitflag indicating the accessibility of each item in <see cref="MiscHooks.expanded"/>. </summary>
         public static long foodQuestAccessibility;
-        public static bool sheltersanity;
-        public static bool flowersanity;
-        public static bool devTokenChecks;
-        
-        public static bool spinningTopKeys;
-        public static bool daemonKeys;
-        public static long rottedRegionTarget;
-        public static bool weaverRandomized;
-        public static bool spreadRotChecks;
-        public static bool weaverChecks;
 
         public static ArchipelagoSession Session;
         public static Queue<ReceivedItemsPacket> waitingItemPackets = [];
@@ -92,43 +83,21 @@ namespace RainWorldRandomizer
                 }
             );
 
-        public enum FoodQuestBehavior { Disabled, Enabled, Expanded }
-        public enum PPwSBehavior { Disabled, Enabled, Bypassed }
-
-        public enum CompletionCondition
-        {
-            Ascension, // The basic void sea ending
-            HelpingHand, // Hunter reviving LttM with the green neuron
-            SlugTree, // Survivor, Monk, and Gourmand reaching Outer Expanse
-            ScavKing, // Artificer killing the Chieftain scavenger
-            SaveMoon, // Rivulet bringing the Rarefaction cell to LttM
-            Messenger, // Spearmaster delivering the encoded pearl to Comms array
-            Rubicon, // Saint Ascending in Rubicon
-            Pilgrim, // Encounter enough Echoes to trigger the Pilgrim passage
-            FoodQuest, // Eat every tracked food quest item
-            SpinningTop, // Watcher witnessing Spinning Top's ascension in Ancient Urban
-            SentientRot, // Watcher rotting all regions and having their final encounter with The Prince
-            Weaver, // Watcher sealing all warp points and having their final encounter with the Weaver
-            TrueEnding, // Watcher activating the pillars in Daemon and ascending
-        }
-
-        public enum EchoLowKarmaDifficulty
-        {
-            Impossible, WithFlower, MaxKarma, Vanilla
-        }
-
         /// <summary>Get a primitive key from a JObject.</summary>
-        internal static T GetSimple<T>(this Dictionary<string, object> self, string key, T defaultValue = default) 
+        internal static T GetSimple<T>(this Dictionary<string, object> self, string key, T defaultValue = default)
             => self.TryGetValue(key, out object value) ? (T)value : defaultValue;
 
         /// <summary>Get an array from a JObject.</summary>
-        internal static IEnumerable<T> GetArray<T>(this Dictionary<string, object> self, string key, IEnumerable<T> defaultValue = default)
+        internal static IEnumerable<T> GetArray<T>(this Dictionary<string, object> self, string key,
+            IEnumerable<T> defaultValue = default)
             => self.TryGetValue(key, out object value) ? ((JArray)value).Values<T>() : defaultValue;
 
         /// <summary>Get a mapping from a JObject.</summary>
         internal static Dictionary<string, JToken> GetDict(this Dictionary<string, object> self, string key)
-            => self.TryGetValue(key, out object value) ? ((JObject)value).Properties().ToDictionary(x => x.Name, x => x.Value) : null;
-        
+            => self.TryGetValue(key, out object value)
+                ? ((JObject)value).Properties().ToDictionary(x => x.Name, x => x.Value)
+                : null;
+
         private static void CreateSession(string hostName, int port)
         {
             Session = ArchipelagoSessionFactory.CreateSession(hostName, port);
@@ -154,7 +123,6 @@ namespace RainWorldRandomizer
             Session.Socket.PacketReceived += PacketReceived;
             Session.MessageLog.OnMessageReceived += MessageReceived;
             Session.Socket.ErrorReceived += ErrorReceived;
-            DeathLinkHandler.Init(Session);
             LoginResult result;
 
             try
@@ -181,6 +149,7 @@ namespace RainWorldRandomizer
                 {
                     errorMessage += $"\n\t{error}";
                 }
+
                 foreach (ConnectionRefusedError error in failure.ErrorCodes)
                 {
                     errorMessage += $"\n\t{error}";
@@ -210,10 +179,12 @@ namespace RainWorldRandomizer
                         ReceivedSlotData = true;
                         break;
                     case SlotDataResult.MissingData:
-                        errLog = "Received incomplete or empty slot data. Ensure you have a version compatible with the current AP world version and try again.";
+                        errLog =
+                            "Received incomplete or empty slot data. Ensure you have a version compatible with the current AP world version and try again.";
                         break;
                     case SlotDataResult.InvalidDLC:
-                        errLog = "Currently enabled DLC mods do not match those specified in your YAML.\n\nPlease have ONLY the following DLC enabled:\n";
+                        errLog =
+                            "Currently enabled DLC mods do not match those specified in your YAML.\n\nPlease have ONLY the following DLC enabled:\n";
                         bool wantsMSC = (long)loginSuccess.SlotData["is_msc_enabled"] > 0;
                         bool wantsWatcher = (long)loginSuccess.SlotData["is_watcher_enabled"] > 0;
                         if (!wantsMSC && !wantsWatcher) errLog += "No DLC";
@@ -222,10 +193,12 @@ namespace RainWorldRandomizer
                             if (wantsMSC) errLog += "More Slugcats Expansion\n";
                             if (wantsWatcher) errLog += "The Watcher";
                         }
+
                         break;
                     // Currently don't need to ever return this error, as both possible versions are identical (logic-wise)
                     case SlotDataResult.InvalidGameVersion:
-                        errLog = "The current game version you are running does not match the one specified in your YAML. Check your game version and try again.";
+                        errLog =
+                            "The current game version you are running does not match the one specified in your YAML. Check your game version and try again.";
                         break;
                 }
 
@@ -248,6 +221,12 @@ namespace RainWorldRandomizer
 
             // If we are currently in-game, resync locations
             (Plugin.RandoManager as ManagerArchipelago)?.SyncLocations();
+            DeathLinkHandler.Init(Session);
+            
+            ConnectedHostName = hostName;
+            ConnectedPort = port;
+            ConnectedSlotName = slotName;
+            ConnectedPassword = password;
 
             HasConnected = true;
             CurrentlyConnecting = false;
@@ -269,14 +248,11 @@ namespace RainWorldRandomizer
             try
             {
                 Disconnect(false);
-                return Connect(RandoOptions.archipelagoHostName.Value,
-                    RandoOptions.archipelagoPort.Value,
-                    RandoOptions.archipelagoSlotName.Value,
-                    RandoOptions.archipelagoPassword.Value);
+                return Connect(ConnectedHostName, ConnectedPort, ConnectedSlotName, ConnectedPassword);
             }
             catch (Exception e)
             {
-                Plugin.Log.LogError("Encountered an exception whilst attemping to reconnect to server");
+                Plugin.Log.LogError("Encountered an exception whilst attempting to reconnect to server");
                 Plugin.Log.LogError(e);
                 return "";
             }
@@ -346,27 +322,41 @@ namespace RainWorldRandomizer
             }
         }
 
-        private enum SlotDataResult { Success, MissingData, InvalidDLC, InvalidGameVersion }
+        private enum SlotDataResult
+        {
+            Success,
+            MissingData,
+            InvalidDLC,
+            InvalidGameVersion
+        }
+
         private static SlotDataResult ParseSlotData(Dictionary<string, object> slotData)
         {
-            Plugin.Log.LogInfo($"Slot Data:\n\t{string.Join("\n\t", slotData.Select(kvp => $"{kvp.Key}: {kvp.Value}"))}");
-            
+            Plugin.Log.LogInfo(
+                $"Slot Data:\n\t{string.Join("\n\t", slotData.Select(kvp => $"{kvp.Key}: {kvp.Value}"))}");
+
             // If any required slot data is missing, connection is invalid
             if (REQUIRED_SLOT_DATA.Any(key => !slotData.ContainsKey(key)))
             {
                 return SlotDataResult.MissingData;
             }
 
+            ConnectedOptions = new OptionStruct()
+            {
+                archipelago = true,
+                useEnergyCell = true,
+            };
+
             if (!Version.TryParse(slotData.GetSimple<string>("apworld_version"), out WorldVersion))
             {
-                Plugin.Log.LogWarning("Could not determine APWorld version from slot data. The world may be of version 1.4 or older.");
+                Plugin.Log.LogWarning(
+                    "Could not determine APWorld version from slot data. The world may be of version 1.4 or older.");
                 WorldVersion = new Version();
             }
-            
+
             // Check DLC state
-            IsMSC = slotData.GetSimple<long>("is_msc_enabled") > 0;
-            IsWatcher = slotData.GetSimple<long>("is_watcher_enabled") > 0;
-            if (ModManager.MSC != IsMSC || ModManager.Watcher != IsWatcher)
+            if (ModManager.MSC != slotData.GetSimple<long>("is_msc_enabled") > 0
+                || ModManager.Watcher != slotData.GetSimple<long>("is_watcher_enabled") > 0)
             {
                 return SlotDataResult.InvalidDLC;
             }
@@ -375,49 +365,49 @@ namespace RainWorldRandomizer
             string campaignString = slotData.GetSimple<string>("which_campaign");
             long completionType = slotData.GetSimple<long>("which_victory_condition");
             Slugcat = new SlugcatStats.Name(campaignString);
-            
-            if (completionType == 3) completionCondition = CompletionCondition.FoodQuest;
+
+            if (completionType == 3) ConnectedOptions.goalCondition = RandoOptions.CompletionCondition.FoodQuest;
             else if (campaignString == "Watcher")
             {
                 if (WorldVersion.CompareTo(new Version("1.6.0")) < 0)
                 {
-                    completionCondition = completionType switch
+                    ConnectedOptions.goalCondition = completionType switch
                     {
-                        1 => CompletionCondition.SentientRot,
-                        4 => CompletionCondition.Weaver,
-                        5 => CompletionCondition.TrueEnding,
-                        0 or _ => CompletionCondition.SpinningTop,
+                        1 => RandoOptions.CompletionCondition.SentientRot,
+                        4 => RandoOptions.CompletionCondition.Weaver,
+                        5 => RandoOptions.CompletionCondition.TrueEnding,
+                        0 or _ => RandoOptions.CompletionCondition.SpinningTop,
                     };
                 }
                 else
                 {
-                    completionCondition = completionType switch
+                    ConnectedOptions.goalCondition = completionType switch
                     {
-                        1 => CompletionCondition.SentientRot,
-                        2 => CompletionCondition.Weaver,
-                        4 => CompletionCondition.TrueEnding,
-                        0 or _ => CompletionCondition.SpinningTop,
+                        1 => RandoOptions.CompletionCondition.SentientRot,
+                        2 => RandoOptions.CompletionCondition.Weaver,
+                        4 => RandoOptions.CompletionCondition.TrueEnding,
+                        0 or _ => RandoOptions.CompletionCondition.SpinningTop,
                     };
                 }
             }
-            else if (completionType == 2) completionCondition = CompletionCondition.Pilgrim;
+            else if (completionType == 2) ConnectedOptions.goalCondition = RandoOptions.CompletionCondition.Pilgrim;
             else if (completionType == 0)
             {
-                completionCondition = campaignString == "Saint"
-                    ? CompletionCondition.Rubicon
-                    : CompletionCondition.Ascension;
+                ConnectedOptions.goalCondition = campaignString == "Saint"
+                    ? RandoOptions.CompletionCondition.Rubicon
+                    : RandoOptions.CompletionCondition.Ascension;
             }
             else
             {
-                completionCondition = campaignString switch
+                ConnectedOptions.goalCondition = campaignString switch
                 {
-                    "Yellow" or "White" or "Gourmand" => CompletionCondition.SlugTree,
-                    "Red" => CompletionCondition.HelpingHand,
-                    "Artificer" => CompletionCondition.ScavKing,
-                    "Rivulet" => CompletionCondition.SaveMoon,
-                    "Spear" => CompletionCondition.Messenger,
-                    "Saint" => CompletionCondition.Rubicon,
-                    "Sofanthiel" or _ => CompletionCondition.Ascension
+                    "Yellow" or "White" or "Gourmand" => RandoOptions.CompletionCondition.SlugTree,
+                    "Red" => RandoOptions.CompletionCondition.HelpingHand,
+                    "Artificer" => RandoOptions.CompletionCondition.ScavKing,
+                    "Rivulet" => RandoOptions.CompletionCondition.SaveMoon,
+                    "Spear" => RandoOptions.CompletionCondition.Messenger,
+                    "Saint" => RandoOptions.CompletionCondition.Rubicon,
+                    "Sofanthiel" or _ => RandoOptions.CompletionCondition.Ascension
                 };
 
                 // If MSC disabled default to ascension
@@ -427,45 +417,74 @@ namespace RainWorldRandomizer
             // Choose starting den
             if (slotData.GetSimple<string>("starting_room") is string startShelter && startShelter != "")
             {
-                useRandomStart = true;
+                ConnectedOptions.randomizeSpawnLocation = true;
                 desiredStartDen = startShelter;
             }
 
             // Set gate behavior
-            gateBehavior = (Plugin.GateBehavior)slotData.GetSimple<long>("which_gate_behavior");
+            ConnectedOptions.gateBehavior = (RandoOptions.GateBehavior)slotData.GetSimple<long>("which_gate_behavior");
 
-            PPwS = (PPwSBehavior)slotData.GetSimple("passage_progress_without_survivor", 2L);
-            sheltersanity = slotData.GetSimple("checks_sheltersanity", 1L) == 1L;
-            flowersanity = slotData.GetSimple("checks_flowersanity", 1L) == 1L;
-            devTokenChecks = slotData.GetSimple("checks_devtokens", 1L) == 1L;
-            echoDifficulty = (EchoLowKarmaDifficulty)slotData.GetSimple("difficulty_echo_low_karma", 3L);
+            ConnectedOptions.usePassageChecks = slotData.GetSimple("checks_passages", 1L) == 1L;
+            ConnectedOptions.givePassageUnlocks = slotData.GetSimple("randomize_passage_tokens", 1L) == 1L;
+            ConnectedOptions.PPwSBehavior =
+                (RandoOptions.PPwSBehavior)slotData.GetSimple("passage_progress_without_survivor", 3L);
+            // This is offset by one in 1.7 with new "None" option
+            if (WorldVersion.CompareTo(new Version("1.7.0")) < 0)
+            {
+                ConnectedOptions.PPwSBehavior++;
+            }
+            
+            ConnectedOptions.useShelterChecks = slotData.GetSimple("checks_sheltersanity", 1L) == 1L;
+            ConnectedOptions.useKarmaFlowerChecks = slotData.GetSimple("checks_flowersanity", 1L) == 1L;
+            ConnectedOptions.useDevTokenChecks = slotData.GetSimple("checks_devtokens", 1L) == 1L;
+            ConnectedOptions.echoDifficulty =
+                (RandoOptions.EchoLowKarmaDifficulty)slotData.GetSimple("difficulty_echo_low_karma", 3L);
 
-            DeathLinkHandler.Active = slotData.GetSimple("death_link", 0L) > 0L;
+            List<string> perks = slotData.GetArray<string>("expedition_perks", new List<string>()).ToList();
+            ConnectedOptions.expeditionPerks =
+            [
+                perks.Contains("Back Spear Perk"),
+                perks.Contains("Dual Wielding Perk"),
+                perks.Contains("Blast Resistance Perk"),
+                perks.Contains("Explosive Parry Perk"),
+                perks.Contains("Explosive Jump Perk"),
+                perks.Contains("Crafting Perk"),
+                perks.Contains("Aquatic Perk"),
+                perks.Contains("Agility Perk"),
+            ];
+
+            ConnectedOptions.allowSubmergedForOthers = slotData.GetSimple("submerged_populated", 1L) == 1L;
+            ConnectedOptions.allowMetroForOthers = slotData.GetSimple("metropolis_populated", 0L) == 1L;
+
+            ConnectedOptions.useScavengerKarma = slotData.GetSimple("artificer_scavenger_karma", 0L) == 1L;
+
+            ConnectedOptions.archipelagoDeathLink = slotData.GetSimple("death_link", 0L) > 0L;
 
             foodQuestAccessibility = slotData.GetSimple("checks_foodquest_accessibility", 0L);
-            foodQuest = IsMSC &&
-                (Slugcat.value == "Gourmand" || slotData.GetSimple("checks_foodquest", 0L) == 2)
+            ConnectedOptions.foodQuestBehavior = ModManager.MSC &&
+                                                 (Slugcat.value == "Gourmand" ||
+                                                  slotData.GetSimple("checks_foodquest", 0L) == 2)
                 ? (foodQuestAccessibility > 0
-                    ? FoodQuestBehavior.Expanded
-                    : FoodQuestBehavior.Enabled)
-                : FoodQuestBehavior.Disabled;
+                    ? RandoOptions.FoodQuestBehavior.Expanded
+                    : RandoOptions.FoodQuestBehavior.Enabled)
+                : RandoOptions.FoodQuestBehavior.Disabled;
 
             //Plugin.Log.LogDebug($"Foodquest accessibility flag: {Convert.ToString(foodQuestAccessibility, 2).PadLeft(64, '0')}");
 
-            spinningTopKeys = slotData.GetSimple("spinning_top_keys", 1L) == 1L;
-            daemonKeys = slotData.GetSimple("daemon_keys", 0L) == 1L;
-            rottedRegionTarget = slotData.GetSimple("rotted_region_target", 21L);
-            
+            ConnectedOptions.spinningTopKeys = slotData.GetSimple("spinning_top_keys", 1L) == 1L;
+            ConnectedOptions.daemonKeys = slotData.GetSimple("daemon_keys", 0L) == 1L;
+            ConnectedOptions.rottedRegionTarget = (int)slotData.GetSimple("rotted_region_target", 21L);
+
             long randomWeaver = slotData.GetSimple("randomize_weaver", 0L);
-            weaverRandomized = completionCondition != CompletionCondition.SentientRot &&
-                               (RandoOptions.WeaverRequired() ? randomWeaver >= 1 : randomWeaver == 2);
-            
+            ConnectedOptions.weaverRandomized = (RandoOptions.WeaverRequired() ? randomWeaver >= 1 : randomWeaver == 2);
+
             long spreadRot = slotData.GetSimple("checks_spread_rot", 0L);
-            spreadRotChecks = !RandoOptions.WeaverRequired() 
-                              && (completionCondition == CompletionCondition.SentientRot ? spreadRot >= 1 : spreadRot == 2);
-            
+            ConnectedOptions.spreadRotChecks = ConnectedOptions.goalCondition == RandoOptions.CompletionCondition.SentientRot
+                ? spreadRot >= 1
+                : spreadRot == 2;
+
             long encounterWeaver = slotData.GetSimple("checks_weaver_encounters", 0L);
-            weaverChecks = RandoOptions.WeaverRequired() ? encounterWeaver >= 1 : encounterWeaver == 2;
+            ConnectedOptions.weaverChecks = RandoOptions.WeaverRequired() ? encounterWeaver >= 1 : encounterWeaver == 2;
 
             return SlotDataResult.Success;
         }
@@ -506,27 +525,27 @@ namespace RainWorldRandomizer
                 // Filter out join logs
                 case JoinLogMessage:
                 // Filter out leave logs
-                case LeaveLogMessage: 
+                case LeaveLogMessage:
                 // Filter out tag change logs
                 case TagsChangedLogMessage:
                 // Filter out chats if option chosen, and always filter chat commands
                 case ChatLogMessage chatMessage
-                    when chatMessage.Message.StartsWith("!") 
-                          || RandoOptions.filterPlayerChatLogs.Value:
+                    when chatMessage.Message.StartsWith("!")
+                         || RandoOptions.filterPlayerChatLogs.Value:
                 // If option chosen, filter out logs not related to this slot
                 case ItemSendLogMessage itemMessage
                     when RandoOptions.filterRelevantItemLogs.Value
                          && !itemMessage.IsRelatedToActivePlayer:
                     return;
                 default:
-                    Plugin.Singleton.notifQueue.Enqueue(messageText);
+                    Plugin.QueueNotify(messageText);
                     break;
             }
         }
 
         public static void SendChatMessage(string message)
         {
-            Session?.Socket.SendPacketAsync(new SayPacket() {Text = message});
+            Session?.Socket.SendPacketAsync(new SayPacket() { Text = message });
         }
 
         private static void ErrorReceived(Exception e, string msg)
@@ -537,7 +556,8 @@ namespace RainWorldRandomizer
             {
                 Disconnect(false);
                 Plugin.Log.LogError("Disconnected Socket due to WebSocketException");
-                Plugin.Singleton.notifQueue.Enqueue(new MessageText("You have been disconnected due to an exception. Please attempt to reconnect.", Color.red));
+                Plugin.QueueNotify(new MessageText(
+                    "You have been disconnected due to an exception. Please attempt to reconnect.", Color.red));
             }
         }
 

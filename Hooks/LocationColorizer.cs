@@ -5,9 +5,9 @@ using MonoMod.Cil;
 using MonoMod.RuntimeDetour;
 using System;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using UnityEngine;
 using Menu;
+using RainWorldRandomizer.MiscClasses;
 
 namespace RainWorldRandomizer
 {
@@ -17,12 +17,13 @@ namespace RainWorldRandomizer
         /// Dummy class to make CWT take a <see cref="Color"/>
         /// </summary>
         private class ColorAsClass(Color color) { public Color color = color; }
-        private static ConditionalWeakTable<CollectToken, ColorAsClass> tokenColors = new();
-        private static ConditionalWeakTable<FSprite, ColorAsClass> shortcutColors = new();
+        private static GCConditionalWeakTable<CollectToken, ColorAsClass> _tokenColors = new();
+        private static GCConditionalWeakTable<FSprite, ColorAsClass> _shortcutColors = new();
 
         public static void ApplyHooks()
         {
             On.DataPearl.UniquePearlMainColor += OnDataPearl_UniquePearlMainColor;
+            On.DataPearl.UniquePearlHighLightColor += OnDataPearl_UniquePearlHighLightColor;
             On.ShortcutGraphics.GenerateSprites += OnShortcutGraphics_GenerateSprites;
             On.KarmaFlower.DrawSprites += OnKarmaFlower_DrawSprites;
             On.Menu.EndgameMeter.GrafUpdate += EndgameMeter_GrafUpdate;
@@ -54,24 +55,24 @@ namespace RainWorldRandomizer
         /// </summary>
         private static Color OnGetTokenColor(Func<CollectToken, Color> orig, CollectToken self)
         {
-            if (Plugin.RandoManager is null || !RandoOptions.ColorPickupsWithHints) return orig(self);
+            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints) return orig(self);
 
             // If color already found, continue to use it
-            if (tokenColors.TryGetValue(self, out ColorAsClass c)) return c.color;
+            if (_tokenColors.TryGetValue(self, out ColorAsClass c)) return c.color;
 
             string tokenString = CollectTokenHandler.TokenToLocationName(self.placedObj?.data as CollectToken.CollectTokenData, self.room?.abstractRoom?.name);
             ColorAsClass color;
 
             // If the location isn't scouted, make the token white as a fallback
-            if (tokenString is null || !SaveManager.ScoutedLocations.TryGetValue(tokenString, out ItemFlags flags))
+            if (tokenString is null || GetLocationFlags(tokenString) is not ItemFlags flags)
             {
-                color = new(Color.white);
-                tokenColors.Add(self, color);
+                color = new ColorAsClass(Color.white);
+                _tokenColors.Add(self, color);
                 return color.color;
             }
 
-            color = new(ItemFlagsToColor(flags));
-            tokenColors.Add(self, color);
+            color = new ColorAsClass(ItemFlagsToColor(flags));
+            _tokenColors.Add(self, color);
             return color.color;
         }
 
@@ -87,9 +88,11 @@ namespace RainWorldRandomizer
                 c.EmitDelegate(AlwaysUseLightColor);
             }
 
+            return;
+
             static bool AlwaysUseLightColor(bool origVal)
             {
-                return origVal || (Plugin.RandoManager is not null && RandoOptions.ColorPickupsWithHints);
+                return origVal || (Plugin.RandomizerActive && RandoOptions.ColorPickupsWithHints);
             }
         }
 
@@ -98,18 +101,43 @@ namespace RainWorldRandomizer
         /// </summary>
         private static Color OnDataPearl_UniquePearlMainColor(On.DataPearl.orig_UniquePearlMainColor orig, DataPearl.AbstractDataPearl.DataPearlType pearlType)
         {
-            if (Plugin.RandoManager is null || !RandoOptions.ColorPickupsWithHints) return orig(pearlType);
+            Color origRet = orig(pearlType);
+            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints) return origRet;
 
             string pearlString = Plugin.RandoManager.GetLocations()
                 .FirstOrDefault(l => l.kind == LocationInfo.LocationKind.Pearl && l.internalDesc == pearlType.value)
                 ?.internalName;
 
+            if (pearlString is null)
+            {
+                if (pearlType == DataPearl.AbstractDataPearl.DataPearlType.Red_stomach
+                    || pearlType == MoreSlugcats.MoreSlugcatsEnums.DataPearlType.Spearmasterpearl)
+                {
+                    return origRet;
+                }
+                
+                return Color.black;
+            }
+
             // If the location isn't scouted, leave it as default color
-            if (pearlString is null || !SaveManager.ScoutedLocations.TryGetValue(pearlString, out ItemFlags flags))
+            if (GetLocationFlags(pearlString) is not ItemFlags flags)
+            {
+                return origRet;
+            }
+            
+            return ItemFlagsToColor(flags);
+        }
+        
+        private static Color? OnDataPearl_UniquePearlHighLightColor(On.DataPearl.orig_UniquePearlHighLightColor orig, DataPearl.AbstractDataPearl.DataPearlType pearlType)
+        {
+            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints
+                || pearlType == DataPearl.AbstractDataPearl.DataPearlType.Red_stomach
+                || pearlType == MoreSlugcats.MoreSlugcatsEnums.DataPearlType.Spearmasterpearl)
             {
                 return orig(pearlType);
             }
-            return ItemFlagsToColor(flags);
+            
+            return null;
         }
 
         /// <summary>
@@ -118,15 +146,15 @@ namespace RainWorldRandomizer
         private static void OnShortcutGraphics_GenerateSprites(On.ShortcutGraphics.orig_GenerateSprites orig, ShortcutGraphics self)
         {
             orig(self);
-            if (Plugin.RandoManager is null || !RandoOptions.ColorPickupsWithHints) return;
+            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints) return;
 
             Room myRoom = self.room;
-            for (int l = 0; l < myRoom.shortcuts.Length; l++)
+            for (int i = 0; i < myRoom.shortcuts.Length; i++)
             {
                 // Shortcut is non-hidden room exit and there is a shelter on the other side
-                if (myRoom.shortcuts[l].shortCutType != ShortcutData.Type.RoomExit) continue;
-                if (myRoom.world.GetAbstractRoom(myRoom.abstractRoom.connections[myRoom.shortcuts[l].destNode]) is not AbstractRoom destRoom) continue;
-                if (self.entranceSprites[l, 0] is null) continue;
+                if (myRoom.shortcuts[i].shortCutType != ShortcutData.Type.RoomExit) continue;
+                if (myRoom.world.GetAbstractRoom(myRoom.abstractRoom.connections[myRoom.shortcuts[i].destNode]) is not AbstractRoom destRoom) continue;
+                if (self.entranceSprites[i, 0] is null) continue;
                 if (!destRoom.shelter) continue;
 
                 // Additionally ignore already collected shelter locations
@@ -134,9 +162,9 @@ namespace RainWorldRandomizer
                     .FirstOrDefault(l => l.kind == LocationInfo.LocationKind.Shelter && l.internalDesc == destRoom.name && !l.Collected)
                     ?.internalName;
 
-                if (shelterString is null || !SaveManager.ScoutedLocations.TryGetValue(shelterString, out ItemFlags flags)) continue;
+                if (shelterString is null || GetLocationFlags(shelterString) is not ItemFlags flags) continue;
 
-                shortcutColors.Add(self.entranceSprites[l, 0], new(ItemFlagsToColor(flags)));
+                _shortcutColors.Add(self.entranceSprites[i, 0], new ColorAsClass(ItemFlagsToColor(flags)));
             }
         }
 
@@ -159,13 +187,11 @@ namespace RainWorldRandomizer
                 c.EmitDelegate(ReplaceWithCustomColor);
             }
 
+            return;
+
             static Color ReplaceWithCustomColor(Color origColor, ShortcutGraphics self, int index)
             {
-                if (shortcutColors.TryGetValue(self.entranceSprites[index, 0], out ColorAsClass color))
-                {
-                    return color.color;
-                }
-                return origColor;
+                return _shortcutColors.TryGetValue(self.entranceSprites[index, 0], out ColorAsClass color) ? color.color : origColor;
             }
         }
 
@@ -175,10 +201,10 @@ namespace RainWorldRandomizer
         private static void OnKarmaFlower_DrawSprites(On.KarmaFlower.orig_DrawSprites orig, KarmaFlower self, RoomCamera.SpriteLeaser sLeaser, RoomCamera rCam, float timeStacker, Vector2 camPos)
         {
             orig(self, sLeaser, rCam, timeStacker, camPos);
-            if (Plugin.RandoManager is null || !RandoOptions.ColorPickupsWithHints) return;
+            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints) return;
 
-            if (!FlowerCheckHandler.trackedFlowers.TryGetValue(self.abstractPhysicalObject, out LocationInfo loc)) return;
-            if (loc.internalName is null || loc.Collected || !SaveManager.ScoutedLocations.TryGetValue(loc.internalName, out ItemFlags flags)) return;
+            if (!FlowerCheckHandler.TrackedFlowers.TryGetValue(self.abstractPhysicalObject, out LocationInfo loc)) return;
+            if (loc.internalName is null || loc.Collected || GetLocationFlags(loc.internalName) is not ItemFlags flags) return;
 
             sLeaser.sprites[self.EffectSprite(0)].color = ItemFlagsToColor(flags);
         }
@@ -189,26 +215,47 @@ namespace RainWorldRandomizer
         private static void EndgameMeter_GrafUpdate(On.Menu.EndgameMeter.orig_GrafUpdate orig, EndgameMeter self, float timeStacker)
         {
             orig(self, timeStacker);
-            if (Plugin.RandoManager is null || !RandoOptions.ColorPickupsWithHints) return;
+            if (!Plugin.RandomizerActive || !RandoOptions.ColorPickupsWithHints) return;
 
             string passageString = Plugin.RandoManager.GetLocations()
                 .FirstOrDefault(l => l.kind == LocationInfo.LocationKind.Passage && l.internalDesc == self.tracker.ID.value)
                 ?.internalName;
 
-            if (passageString is null || !SaveManager.ScoutedLocations.TryGetValue(passageString, out ItemFlags flags)) return;
+            if (passageString is null || GetLocationFlags(passageString) is not ItemFlags flags) return;
 
             self.glowSprite.color = ItemFlagsToColor(flags);
             self.circleSprite.color = Color.Lerp(self.circleSprite.color, ItemFlagsToColor(flags), 0.5f);
             self.symbolSprite.color = Color.Lerp(self.symbolSprite.color, ItemFlagsToColor(flags), 0.5f);
         }
 
+        private static ItemFlags? GetLocationFlags(string locInternalName)
+        {
+            if (Plugin.ArchipelagoActive)
+            {
+                return SaveManager.ScoutedLocations.TryGetValue(locInternalName, out ItemFlags flags) ? flags : null;
+            }
+
+            if (Plugin.VanillaManager.GetUnlockAtLocation(locInternalName)?.importance is Unlock.Importance flag)
+            {
+                return flag switch
+                {
+                    Unlock.Importance.Useful => ItemFlags.NeverExclude,
+                    Unlock.Importance.Trap => ItemFlags.Trap,
+                    Unlock.Importance.Progression => ItemFlags.Advancement,
+                    _ => ItemFlags.None
+                };
+            }
+
+            return null;
+        }
+        
         /// <summary>
         /// Get the color associated with an <see cref="ItemFlags"/>
         /// </summary>
         private static Color ItemFlagsToColor(ItemFlags flags)
         {
             if ((int)(flags & ItemFlags.Advancement) > 0) return ArchipelagoConnection.palette[PaletteColor.Magenta];
-            if (((int)(flags & (ItemFlags.NeverExclude | ItemFlags.Trap))) > 0) return ArchipelagoConnection.palette[PaletteColor.Blue];
+            if ((int)(flags & (ItemFlags.NeverExclude | ItemFlags.Trap)) > 0) return ArchipelagoConnection.palette[PaletteColor.Blue];
             return ArchipelagoConnection.palette[PaletteColor.Cyan];
         }
     }

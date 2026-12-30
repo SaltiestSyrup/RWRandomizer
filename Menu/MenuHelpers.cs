@@ -4,10 +4,44 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using Archipelago.MultiClient.Net.MessageLog.Messages;
+using Menu;
 using Menu.Remix.MixedUI;
+using MoreSlugcats;
 using UnityEngine;
+using Watcher;
 
 namespace RainWorldRandomizer.Menu;
+
+public static class MenuHelpers
+{
+    // We use a random sprite for Inv's illustration because silly
+    private static readonly string[] InvSprites =
+    [
+        "inv_neutral", "inv_agony", "inv_blush", "inv_tired", "inv_angy", 
+        "inv_emotion", "inv_dead", "inv_thonk", "inv_ditto", "inv_glitch"
+    ];
+    
+    /// <summary>
+    /// <see cref="CharacterSelectPage"/> has a similar method but does not make it static, so we have a manual helper function instead.
+    /// </summary>
+    public static string GetSlugcatPortrait(SlugcatStats.Name slugcat)
+    {
+        return slugcat.value switch
+        {
+            "White" => "multiplayerportrait01",
+            "Yellow" => "multiplayerportrait11",
+            "Red" => "multiplayerportrait21",
+            "Gourmand" => ModManager.MSC ? "multiplayerportrait41-gourmand" : "multiplayerportrait02",
+            "Artificer" => ModManager.MSC ? "multiplayerportrait41-artificer" : "multiplayerportrait02",
+            "Spear" => ModManager.MSC ? "multiplayerportrait41-spear" : "multiplayerportrait02",
+            "Rivulet" => ModManager.MSC ? "multiplayerportrait41-rivulet" : "multiplayerportrait02",
+            "Saint" => ModManager.MSC ? "multiplayerportrait41-saint" : "multiplayerportrait02",
+            "Watcher" => ModManager.Watcher ? "multiplayerportrait41-watcher" : "multiplayerportrait02",
+            "Inv" => ModManager.MSC ? InvSprites[UnityEngine.Random.Range(0, InvSprites.Length)] : "multiplayerportrait02",
+            _ => "multiplayerportrait02"
+        };
+    }
+}
 
 /// <summary>
 /// Simple struct for storing messages before creating their UI

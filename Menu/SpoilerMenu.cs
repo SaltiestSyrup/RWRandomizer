@@ -10,294 +10,7 @@ using RWMenu = Menu.Menu;
 
 namespace RainWorldRandomizer.Menu
 {
-    /// <summary>
-    /// Base class for various implementations of a pause screen menu. This is really just a big scroll box
-    /// </summary>
-    // This could be abstracted even more to make a generic scroll box menu object, all it really needs is resizing capabilities. Might be useful to do down the line.
-    public abstract class RandomizerStatusMenu : RectangularMenuObject, Slider.ISliderOwner, SelectOneButton.SelectOneButtonOwner
-    {
-        protected float entryWidth = 0.9f;
-        protected float entryHeight = 0.05f;
-
-        public RoundedRect roundedRect;
-        public LevelSelector.ScrollButton scrollUpButton;
-        public LevelSelector.ScrollButton scrollDownButton;
-        public VerticalSlider scrollSlider;
-
-        public List<Entry> entries = [];
-        public List<Entry> filteredEntries = [];
-
-        public float floatScrollPos;
-        public float floatScrollVel;
-        private float sliderValue;
-        private float sliderValueCap;
-        private bool sliderPulled;
-
-        public int ScrollPos { get; set; }
-        public int MaxVisibleItems
-        {
-            get
-            {
-                return (int)(size.y / (entryHeight + 12f));
-            }
-        }
-        public int LastPossibleScroll
-        {
-            get
-            {
-                return Math.Max(0, filteredEntries.Count - (MaxVisibleItems - 1));
-            }
-        }
-
-        public RandomizerStatusMenu(RWMenu menu, MenuObject owner, Vector2 pos) :
-            base(menu, owner, pos, default)
-        {
-            menu.manager.menuMic = new MenuMicrophone(menu.manager, menu.manager.soundLoader);
-
-            size = menu.manager.rainWorld.screenSize * new Vector2(0.3f, 0.75f);
-            entryWidth *= size.x;
-            entryHeight *= size.y;
-
-            myContainer = new FContainer();
-            owner.Container.AddChild(myContainer);
-
-            // Bounding box
-            roundedRect = new RoundedRect(menu, this, default, size, true)
-            { fillAlpha = 1f };
-
-            // Entries
-            floatScrollPos = ScrollPos;
-            PopulateEntries();
-
-            // Scroll Buttons
-            scrollUpButton = new LevelSelector.ScrollButton(menu, this, "UP", new Vector2(size.x / 2f - 12f, size.y + 2f), 0);
-            scrollDownButton = new LevelSelector.ScrollButton(menu, this, "DOWN", new Vector2(size.x / 2f - 12f, -26f), 2);
-            
-            // Slider
-            scrollSlider = new VerticalSlider(menu, this, "Slider", new Vector2(-30f, 0f), new Vector2(30f, size.y - 20f), RandomizerEnums.SliderId.SpoilerMenu, true);
-            
-            subObjects.Add(roundedRect);
-            subObjects.Add(scrollUpButton);
-            subObjects.Add(scrollDownButton);
-            subObjects.Add(scrollSlider);
-        }
-
-        /// <summary>
-        /// Populate the <see cref="entries"/> list with every entry we will ever display. Called on object creation
-        /// </summary>
-        protected abstract void PopulateEntries();
-        /// <summary>
-        /// Filter the entries based on some criteria. Use an enum to create valid filters and apply them here
-        /// </summary>
-        protected abstract void FilterEntries(int filter);
-        public abstract int GetCurrentlySelectedOfSeries(string series);
-        public abstract void SetCurrentlySelectedOfSeries(string series, int to);
-
-        public override void Update()
-        {
-            base.Update();
-            if (MouseOver && menu.manager.menuesMouseMode && menu.mouseScrollWheelMovement != 0)
-            {
-                AddScroll(menu.mouseScrollWheelMovement);
-            }
-            for (int i = 0; i < filteredEntries.Count; i++)
-            {
-                filteredEntries[i].pos.y = IdealYPosForItem(i);
-            }
-            scrollDownButton.buttonBehav.greyedOut = ScrollPos == LastPossibleScroll;
-            scrollUpButton.buttonBehav.greyedOut = ScrollPos == 0;
-
-            floatScrollPos = Custom.LerpAndTick(floatScrollPos, ScrollPos, 0.01f, 0.01f); // Move position towards fade away position
-            floatScrollVel *= Custom.LerpMap(Math.Abs(ScrollPos - floatScrollPos), 0.25f, 1.5f, 0.45f, 0.99f); // Black magic???
-            floatScrollVel += Mathf.Clamp(ScrollPos - floatScrollPos, -2.5f, 2.5f) / 2.5f * 0.15f; // Add velocity based on difference from fadePos
-            floatScrollVel = Mathf.Clamp(floatScrollVel, -1.2f, 1.2f); // Clamp velocity
-            floatScrollPos += floatScrollVel; // Move by velocity
-            sliderValueCap = Custom.LerpAndTick(sliderValueCap, LastPossibleScroll, 0.02f, entries.Count / 40f); // Move max slider downwards
-
-            // If there's no scrolling, disable slider and return
-            if (LastPossibleScroll == 0)
-            {
-                sliderValue = Custom.LerpAndTick(sliderValue, 0.5f, 0.02f, 0.05f);
-                scrollSlider.buttonBehav.greyedOut = true;
-                return;
-            }
-            scrollSlider.buttonBehav.greyedOut = false;
-
-            // If the slider was used, move it and return
-            if (sliderPulled)
-            {
-                floatScrollPos = Mathf.Lerp(0f, sliderValueCap, sliderValue);
-                ScrollPos = Custom.IntClamp(Mathf.RoundToInt(floatScrollPos), 0, LastPossibleScroll);
-                sliderPulled = false;
-                return;
-            }
-            sliderValue = Custom.LerpAndTick(sliderValue, Mathf.InverseLerp(0f, sliderValueCap, floatScrollPos), 0.02f, 0.05f);
-        }
-
-        public float ValueOfSlider(Slider slider)
-        {
-            return 1f - sliderValue;
-        }
-
-        public void SliderSetValue(Slider slider, float value)
-        {
-            sliderValue = 1f - value;
-            sliderPulled = true;
-        }
-
-        private float StepsDownOfItem(int index)
-        {
-            return Mathf.Min(index, filteredEntries.Count - 1) + 1;
-        }
-
-        protected float IdealYPosForItem(int index)
-        {
-            return size.y - ((entryHeight + 10f) * (StepsDownOfItem(index) - floatScrollPos)) - 7f;
-        }
-
-        private void AddScroll(int scrollDir)
-        {
-            ScrollPos += scrollDir;
-            ConstrainScroll();
-        }
-
-        private void ConstrainScroll()
-        {
-            if (ScrollPos > LastPossibleScroll)
-            {
-                ScrollPos = LastPossibleScroll;
-            }
-            if (ScrollPos < 0)
-            {
-                ScrollPos = 0;
-            }
-        }
-
-        public override void Singal(MenuObject sender, string message)
-        {
-            base.Singal(sender, message);
-            switch (message)
-            {
-                case "UP":
-                    AddScroll(-1);
-                    return;
-                case "DOWN":
-                    AddScroll(1);
-                    return;
-            }
-        }
-
-        public abstract class Entry(RWMenu menu, MenuObject owner, Vector2 pos, Vector2 size) : RectangularMenuObject(menu, owner, pos, size)
-        {
-            public RoundedRect roundedRect;
-
-            public bool active;
-            public bool sleep;
-            public float fade;
-            public float lastFade;
-            public float selectedBlink;
-            public float lastSelectedBlink;
-            public bool lastSelected;
-
-            /// <summary>
-            /// Call this at the end of override constructor. If called before it gets covered by other elements
-            /// </summary>
-            protected void CreateBoundingBox()
-            {
-                roundedRect = new RoundedRect(menu, this, default, size, false)
-                {
-                    borderColor = RWMenu.MenuColor(RWMenu.MenuColors.MediumGrey)
-                };
-                subObjects.Add(roundedRect);
-            }
-
-            public override void Update()
-            {
-                base.Update();
-                RandomizerStatusMenu statusMenu = owner as RandomizerStatusMenu;
-                lastFade = fade;
-                lastSelectedBlink = selectedBlink;
-
-                if (Selected)
-                {
-                    if (!lastSelected)
-                    {
-                        selectedBlink = 1f;
-                    }
-                    selectedBlink = Mathf.Max(0f, selectedBlink - 1f / Mathf.Lerp(10f, 40f, selectedBlink));
-                }
-                else
-                {
-                    selectedBlink = 0f;
-                }
-                lastSelected = Selected;
-
-                int myindex = -1;
-                for (int i = 0; i < statusMenu.filteredEntries.Count; i++)
-                {
-                    if (statusMenu.filteredEntries[i] == this)
-                    {
-                        myindex = i;
-                        break;
-                    }
-                }
-
-                active = myindex >= statusMenu.floatScrollPos
-                    && myindex < statusMenu.floatScrollPos + statusMenu.MaxVisibleItems;
-                
-                if (sleep)
-                {
-                    if (!active)
-                    {
-                        return;
-                    }
-                    sleep = false;
-                }
-
-                float value = statusMenu.StepsDownOfItem(myindex) - 1f;
-                float fadeTowards = 1f;
-                if (myindex < statusMenu.floatScrollPos)
-                {
-                    fadeTowards = Mathf.InverseLerp(statusMenu.floatScrollPos - 1f, statusMenu.floatScrollPos, value);
-                }
-                else if (myindex > statusMenu.floatScrollPos + statusMenu.MaxVisibleItems - 1)
-                {
-                    float sum = statusMenu.floatScrollPos + statusMenu.MaxVisibleItems;
-                    fadeTowards = Mathf.InverseLerp(sum, sum - 1, value);
-                }
-
-                fade = Custom.LerpAndTick(fade, fadeTowards, 0.12f, 0.1f);
-                // fade = Mathf.Lerp(fade, fadeTowards, Mathf.InverseLerp(0.5f, 0.45f, 0.5f));
-
-                if (fade == 0f && lastFade == 0f)
-                {
-                    sleep = true;
-                    if (roundedRect != null)
-                        foreach (FSprite sprite in roundedRect.sprites)
-                            sprite.isVisible = false;
-                }
-            }
-
-            public override void GrafUpdate(float timeStacker)
-            {
-                if (sleep) return;
-
-                base.GrafUpdate(timeStacker);
-                float smoothedFade = Custom.SCurve(Mathf.Lerp(lastFade, fade, timeStacker), 0.3f);
-
-                if (smoothedFade > 0f && roundedRect != null)
-                {
-                    foreach (var sprite in roundedRect.sprites)
-                    {
-                        sprite.alpha = smoothedFade;
-                        sprite.isVisible = true;
-                    }
-                }
-            }
-        }
-    }
-
-    public class SpoilerMenu : RandomizerStatusMenu
+    public sealed class SpoilerMenu : ScrollingMenu
     {
         public RoundedRect filterSelectRect;
         public SimpleButton sortSelectButton;
@@ -317,6 +30,7 @@ namespace RainWorldRandomizer.Menu
             Given,
             NotGiven,
         }
+
         public string FilterTypeDisplayName(EntryFilterType self)
         {
             return self switch
@@ -335,6 +49,7 @@ namespace RainWorldRandomizer.Menu
             ItemName,
             ItemType,
         }
+
         public string SortTypeDisplayName(EntrySortType self)
         {
             return self switch
@@ -347,23 +62,26 @@ namespace RainWorldRandomizer.Menu
             };
         }
 
-        public SpoilerMenu(RWMenu menu, MenuObject owner, Vector2 pos) : base(menu, owner, pos)
+        public SpoilerMenu(RWMenu menu, MenuObject owner, Vector2 pos)
+            : base(menu, owner, pos, menu.manager.rainWorld.screenSize * new Vector2(0.3f, 0.75f))
         {
             // Filter Menu
             filterSelectRect = new RoundedRect(menu, this, new Vector2(0.01f, -98.01f), new Vector2(size.x, 70f), true)
-            { fillAlpha = 0.9f };
+                { fillAlpha = 0.9f };
             subObjects.Add(filterSelectRect);
 
             const float margin = 10f;
             Vector2 buttonSize = new((filterSelectRect.size.x - (6f * margin)) / 3f, filterSelectRect.size.y - 20f);
 
             // Filter / Sort toggles
-            filterSelectButton = new SimpleButton(menu, this, menu.Translate($"FILTERED BY\n{FilterTypeDisplayName(currentFilter)}"), "FILTER",
+            filterSelectButton = new SimpleButton(menu, this,
+                menu.Translate($"FILTERED BY\n{FilterTypeDisplayName(currentFilter)}"), "FILTER",
                 new(margin, filterSelectRect.pos.y + 10f),
                 buttonSize);
             subObjects.Add(filterSelectButton);
 
-            sortSelectButton = new SimpleButton(menu, this, menu.Translate($"SORTED BY\n{SortTypeDisplayName(currentSorting)}"), "SORT",
+            sortSelectButton = new SimpleButton(menu, this,
+                menu.Translate($"SORTED BY\n{SortTypeDisplayName(currentSorting)}"), "SORT",
                 new((3f * margin) + buttonSize.x + 0.01f, filterSelectRect.pos.y + 10f),
                 buttonSize);
             subObjects.Add(sortSelectButton);
@@ -382,12 +100,13 @@ namespace RainWorldRandomizer.Menu
             showSpoilersHoldButton.OnPressDone += (_) => fullSpoilerMode = true;
             holdButtonWrapper = new UIelementWrapper(tabWrapper, showSpoilersHoldButton);
 
+            PopulateEntries();
             FilterEntries((int)EntryFilterType.Given);
         }
 
         protected override void PopulateEntries()
         {
-            for(int i = 0; i < Plugin.RandoManager.GetLocations().Count; i++)
+            for (int i = 0; i < Plugin.RandoManager.GetLocations().Count; i++)
             {
                 entries.Add(new SpoilerEntry(menu, this,
                     new Vector2((size.x - entryWidth) / 2f, IdealYPosForItem(i)),
@@ -404,9 +123,9 @@ namespace RainWorldRandomizer.Menu
         {
             Func<SpoilerEntry, bool> predicate = (EntryFilterType)filter switch
             {
-                EntryFilterType.Given => (e) => e.location.Collected,
-                EntryFilterType.NotGiven => (e) => !e.location.Collected,
-                _ => (e) => true
+                EntryFilterType.Given => e => e.location.Collected,
+                EntryFilterType.NotGiven => e => !e.location.Collected,
+                _ => _ => true
             };
             filteredEntries = [.. entries.Cast<SpoilerEntry>().Where(predicate)];
             SortEntries(currentSorting);
@@ -415,38 +134,28 @@ namespace RainWorldRandomizer.Menu
         /// <summary>
         /// Sort the currently filtered entries by an <see cref="EntrySortType"/>
         /// </summary>
-        protected void SortEntries(EntrySortType sortBy)
+        private void SortEntries(EntrySortType sortBy)
         {
             Comparison<SpoilerEntry> comparison = sortBy switch
             {
                 EntrySortType.LocName => (x, y) =>
-                {
-                    return string.Compare(x.location.internalName, y.location.internalName);
-                }
-                ,
+                    string.CompareOrdinal(x.location.internalName, y.location.internalName),
                 EntrySortType.LocType => (x, y) =>
-                {
-                    return (int)x.location.kind - (int)y.location.kind;
-                }
-                ,
+                    (int)x.location.kind - (int)y.location.kind,
                 EntrySortType.ItemName => (x, y) =>
                 {
                     string xStr = x.ShowItem ? x.item.ToString() : null;
                     string yStr = y.ShowItem ? y.item.ToString() : null;
-                    return string.Compare(xStr, yStr);
-                }
-                ,
+                    return string.CompareOrdinal(xStr, yStr);
+                },
                 EntrySortType.ItemType => (x, y) =>
                 {
                     string xStr = x.ShowItem ? x.item.Type.value : null;
                     string yStr = y.ShowItem ? y.item.Type.value : null;
-                    return string.Compare(xStr, yStr);
-                }
-                ,
+                    return string.CompareOrdinal(xStr, yStr);
+                },
                 _ => (x, y) =>
-                {
-                    return (int)x.location.kind - (int)y.location.kind;
-                }
+                    (int)x.location.kind - (int)y.location.kind
             };
 
             // Is there a better way to do this? Probably.
@@ -474,7 +183,7 @@ namespace RainWorldRandomizer.Menu
                     sortSelectButton.menuLabel.text = $"SORTED BY\n{SortTypeDisplayName(currentSorting)}";
                     SortEntries(currentSorting);
                     return;
-                }
+            }
         }
 
         public override int GetCurrentlySelectedOfSeries(string series)
@@ -483,6 +192,7 @@ namespace RainWorldRandomizer.Menu
             {
                 return 0;
             }
+
             return (int)currentFilter;
         }
 
@@ -495,7 +205,7 @@ namespace RainWorldRandomizer.Menu
             }
         }
 
-        public class SpoilerEntry : Entry
+        private sealed class SpoilerEntry : Entry
         {
             //public readonly string entryKey;
             //public readonly string checkType;
@@ -503,28 +213,29 @@ namespace RainWorldRandomizer.Menu
             public readonly LocationInfo location;
             public readonly Unlock item;
 
-            public FSprite arrow;
-            public FSprite checkSprite;
-            public FSprite unlockSprite;
-            public MenuLabel checkLabel;
-            public MenuLabel unlockLabel;
+            private FSprite arrow;
+            private FSprite checkSprite;
+            private FSprite unlockSprite;
+            private MenuLabel checkLabel;
+            private MenuLabel unlockLabel;
 
-            public MenuTabWrapper tabWrapper;
-            public OpHoldButton revealHoldButton;
-            public UIelementWrapper revealHoldButtonWrapper;
-            public OpHoldButton cheatHoldButton;
-            public UIelementWrapper cheatHoldButtonWrapper;
+            private MenuTabWrapper tabWrapper;
+            private OpHoldButton revealHoldButton;
+            private UIelementWrapper revealHoldButtonWrapper;
+            private OpHoldButton cheatHoldButton;
+            private UIelementWrapper cheatHoldButtonWrapper;
 
             // Render variables
             private bool displayComplete;
-            public bool forceShowItem;
+            private bool forceShowItem;
 
             public bool ShowItem
             {
                 get { return displayComplete || forceShowItem; }
             }
 
-            public SpoilerEntry(RWMenu menu, MenuObject owner, Vector2 pos, Vector2 size, LocationInfo location) : base(menu, owner, pos, size)
+            public SpoilerEntry(RWMenu menu, MenuObject owner, Vector2 pos, Vector2 size, LocationInfo location) :
+                base(menu, owner, pos, size)
             {
                 this.location = location;
                 item = Plugin.RandoManager.GetUnlockAtLocation(location.internalName);
@@ -535,19 +246,19 @@ namespace RainWorldRandomizer.Menu
                 subObjects.Add(tabWrapper);
 
                 cheatHoldButton = new OpHoldButton(default, size, " ", 40f)
-                { description = "Hold: Cheat collect this location" };
+                    { description = "Hold: Cheat collect this location" };
                 cheatHoldButton.OnPressDone += OnPressDone;
                 cheatHoldButtonWrapper = new UIelementWrapper(tabWrapper, cheatHoldButton);
 
                 revealHoldButton = new OpHoldButton(
-                    new Vector2(size.x / 2 + 7f, 0f),
-                    new Vector2(size.x / 2 - 7f, size.y), "???", 40f)
-                { description = "Hold: Hint this location" };
-                revealHoldButton.OnPressDone += (trigger) => forceShowItem = true;
+                        new Vector2(size.x / 2 + 7f, 0f),
+                        new Vector2(size.x / 2 - 7f, size.y), "???", 40f)
+                    { description = "Hold: Hint this location" };
+                revealHoldButton.OnPressDone += _ => forceShowItem = true;
                 revealHoldButtonWrapper = new UIelementWrapper(tabWrapper, revealHoldButton);
 
                 // Sprites
-                arrow = new FSprite("Big_Menu_Arrow", true)
+                arrow = new FSprite("Big_Menu_Arrow")
                 {
                     scale = 0.5f,
                     rotation = 90f
@@ -563,12 +274,12 @@ namespace RainWorldRandomizer.Menu
                 // Labels
                 checkLabel = new MenuLabel(menu, this, location.internalDesc,
                     new Vector2(0f, 5f),
-                    new Vector2(size.x / 2, 20f), false, null);
+                    new Vector2(size.x / 2, 20f), false);
                 subObjects.Add(checkLabel);
 
                 unlockLabel = new MenuLabel(menu, this, item.ToString(),
                     new Vector2(size.x / 2, 5f),
-                    new Vector2(size.x / 2, 20f), false, null);
+                    new Vector2(size.x / 2, 20f), false);
                 subObjects.Add(unlockLabel);
 
                 // Bounding box
@@ -610,15 +321,6 @@ namespace RainWorldRandomizer.Menu
                 unlockSprite.isVisible = !sleep;
                 if (sleep && !cheatHoldButton.Hidden) cheatHoldButton.Hide();
 
-                if (sleep) return;
-
-                arrow.x = DrawX(timeStacker) + DrawSize(timeStacker).x / 2f;
-                arrow.y = DrawY(timeStacker) + DrawSize(timeStacker).y / 2f;
-                checkSprite.x = DrawX(timeStacker) + 20f;
-                checkSprite.y = DrawY(timeStacker) + DrawSize(timeStacker).y / 2f;
-                unlockSprite.x = DrawX(timeStacker) + DrawSize(timeStacker).x - 20f;
-                unlockSprite.y = DrawY(timeStacker) + DrawSize(timeStacker).y / 2f;
-
                 float smoothedFade = Custom.SCurve(Mathf.Lerp(lastFade, fade, timeStacker), 0.3f);
                 float alpha = Mathf.Pow(smoothedFade, 2f);
                 arrow.alpha = alpha;
@@ -630,8 +332,16 @@ namespace RainWorldRandomizer.Menu
                 for (int j = 0; j < 8; j++)
                 {
                     cheatHoldButton._rectH.sprites[j].alpha = alpha;
-                    //revealHoldButton._rectH.sprites[j].alpha = 0f;
                 }
+
+                if (sleep) return;
+
+                arrow.x = DrawX(timeStacker) + DrawSize(timeStacker).x / 2f;
+                arrow.y = DrawY(timeStacker) + DrawSize(timeStacker).y / 2f;
+                checkSprite.x = DrawX(timeStacker) + 20f;
+                checkSprite.y = DrawY(timeStacker) + DrawSize(timeStacker).y / 2f;
+                unlockSprite.x = DrawX(timeStacker) + DrawSize(timeStacker).x - 20f;
+                unlockSprite.y = DrawY(timeStacker) + DrawSize(timeStacker).y / 2f;
 
                 if (smoothedFade > 0f)
                 {
@@ -665,18 +375,26 @@ namespace RainWorldRandomizer.Menu
                         spriteName = "smallKarma9-9";
                         spriteScale = 0.5f;
                         break;
+                    case "Ripple":
+                        spriteName = "smallRipple5.0";
+                        spriteScale = 0.5f;
+                        spriteColor = RainWorld.SaturatedGold;
+                        break;
                     case "Item":
                         if (ExtEnumBase.GetNames(typeof(AbstractPhysicalObject.AbstractObjectType)).Contains(unlock.ID))
                         {
-                            iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.StandardGroundCreature, new AbstractPhysicalObject.AbstractObjectType(unlock.ID), 0);
+                            iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.StandardGroundCreature,
+                                new AbstractPhysicalObject.AbstractObjectType(unlock.ID), 0);
                         }
-                        else if (unlock.item.Value.id == "FireSpear")
+                        else if (unlock.item?.id == "ExplosiveSpear")
                         {
-                            iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.StandardGroundCreature, AbstractPhysicalObject.AbstractObjectType.Spear, 1);
+                            iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.StandardGroundCreature,
+                                AbstractPhysicalObject.AbstractObjectType.Spear, 1);
                         }
-                        else if (unlock.item.Value.id == "ElectricSpear")
+                        else if (unlock.item?.id == "ElectricSpear")
                         {
-                            iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.StandardGroundCreature, AbstractPhysicalObject.AbstractObjectType.Spear, 2);
+                            iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.StandardGroundCreature,
+                                AbstractPhysicalObject.AbstractObjectType.Spear, 2);
                         }
                         else break;
 
@@ -684,7 +402,8 @@ namespace RainWorldRandomizer.Menu
                         spriteColor = ItemSymbol.ColorForItem(iconData.itemType, iconData.intData);
                         break;
                     case "ItemPearl":
-                        iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.StandardGroundCreature, AbstractPhysicalObject.AbstractObjectType.DataPearl, 0);
+                        iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.StandardGroundCreature,
+                            AbstractPhysicalObject.AbstractObjectType.DataPearl, 0);
                         spriteName = ItemSymbol.SpriteNameForItem(iconData.itemType, iconData.intData);
                         spriteColor = ItemSymbol.ColorForItem(iconData.itemType, iconData.intData);
                         break;
@@ -694,7 +413,8 @@ namespace RainWorldRandomizer.Menu
                         spriteScale = 0.75f;
                         break;
                     case "HunterCycles":
-                        iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.Slugcat, AbstractPhysicalObject.AbstractObjectType.Creature, 0);
+                        iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.Slugcat,
+                            AbstractPhysicalObject.AbstractObjectType.Creature, 0);
                         spriteName = CreatureSymbol.SpriteNameOfCreature(iconData);
                         spriteColor = PlayerGraphics.DefaultSlugcatColor(SlugcatStats.Name.Red);
                         break;
@@ -711,7 +431,8 @@ namespace RainWorldRandomizer.Menu
                     case "Disconnect_Pebbles":
                     case "Longer_Cycles":
                     case "RewriteSpearPearl":
-                        iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.StandardGroundCreature, AbstractPhysicalObject.AbstractObjectType.NSHSwarmer, 0);
+                        iconData = new IconSymbol.IconSymbolData(CreatureTemplate.Type.StandardGroundCreature,
+                            AbstractPhysicalObject.AbstractObjectType.NSHSwarmer, 0);
                         spriteName = ItemSymbol.SpriteNameForItem(iconData.itemType, iconData.intData);
                         break;
                     default:
@@ -722,7 +443,7 @@ namespace RainWorldRandomizer.Menu
 
                 try
                 {
-                    return new FSprite(spriteName, true)
+                    return new FSprite(spriteName)
                     {
                         scale = spriteScale,
                         color = spriteColor,
@@ -731,7 +452,7 @@ namespace RainWorldRandomizer.Menu
                 catch
                 {
                     Plugin.Log.LogError($"Failed to load sprite '{spriteName}'");
-                    return new FSprite("Futile_White", true);
+                    return new FSprite("Futile_White");
                 }
             }
         }

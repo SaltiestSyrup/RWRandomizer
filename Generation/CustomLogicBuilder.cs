@@ -19,8 +19,10 @@ namespace RainWorldRandomizer.Generation
         {
             /// <summary>Completely replace old rule with this one</summary>
             Overwrite,
+
             /// <summary>Combine old rule and this one with an AND condition</summary>
             AndPrevious,
+
             /// <summary>Combine old rule and this one with an OR condition</summary>
             OrPrevious
         }
@@ -47,13 +49,19 @@ namespace RainWorldRandomizer.Generation
             return null;
         }
 
+        public static List<SlugcatStats.Name> GetPlayableSlugcats()
+        {
+            return slugcatLogicPackages.Keys.ToList();
+        }
+
         /// <summary>
         /// Modify the access rule for a single location
         /// </summary>
         /// <param name="selectionMethod">Whether defined slugcats should be treated as a whitelist or a blacklist</param>
         /// <param name="slugcats">Slugcats this will apply to. If <paramref name="selectionMethod"/> is Blacklist, will apply to every slugcat except those listed.
         /// If none are listed, will apply to all slugcats</param>
-        public static void AddLocationRule(string locationID, RulePatch newRule, SelectionMethod selectionMethod = SelectionMethod.Blacklist, params SlugcatStats.Name[] slugcats)
+        public static void AddLocationRule(string locationID, RulePatch newRule,
+            SelectionMethod selectionMethod = SelectionMethod.Blacklist, params SlugcatStats.Name[] slugcats)
         {
             foreach (var package in slugcatLogicPackages)
             {
@@ -103,7 +111,7 @@ namespace RainWorldRandomizer.Generation
                 {
                     package.Value.connectionRules[connectionID] =
                         (package.Value.connectionRules[connectionID].Item1 + newLeftRule,
-                        package.Value.connectionRules[connectionID].Item2 + newRightRule);
+                            package.Value.connectionRules[connectionID].Item2 + newRightRule);
                 }
                 else
                 {
@@ -118,7 +126,8 @@ namespace RainWorldRandomizer.Generation
         /// <param name="selectionMethod">Whether defined slugcats should be treated as a whitelist or a blacklist</param>
         /// <param name="slugcats">Slugcats this will apply to. If <paramref name="selectionMethod"/> is Blacklist, will apply to every slugcat except those listed.
         /// If none are listed, will apply to all slugcats</param>
-        public static void AddSubregion(SubregionBlueprint subregion, SelectionMethod selectionMethod = SelectionMethod.Blacklist, params SlugcatStats.Name[] slugcats)
+        public static void AddSubregion(SubregionBlueprint subregion,
+            SelectionMethod selectionMethod = SelectionMethod.Blacklist, params SlugcatStats.Name[] slugcats)
         {
             foreach (var package in slugcatLogicPackages)
             {
@@ -139,12 +148,14 @@ namespace RainWorldRandomizer.Generation
         /// <summary>
         /// Create a new connnection
         /// </summary>
+        /// <param name="connection"></param>
         /// <param name="selectionMethod">Whether defined slugcats should be treated as a whitelist or a blacklist</param>
         /// <param name="slugcats">Slugcats this will apply to. If <paramref name="selectionMethod"/> is Blacklist, will apply to every slugcat except those listed.
         /// If none are listed, will apply to all slugcats</param>
-        public static void AddConnection(ConnectionBlueprint connection, SelectionMethod selectionMethod = SelectionMethod.Blacklist, params SlugcatStats.Name[] slugcats)
+        public static void AddConnection(ConnectionBlueprint connection,
+            SelectionMethod selectionMethod = SelectionMethod.Blacklist, params SlugcatStats.Name[] slugcats)
         {
-            foreach (var package in slugcatLogicPackages)
+            foreach (KeyValuePair<SlugcatStats.Name, LogicPackage> package in slugcatLogicPackages)
             {
                 switch (selectionMethod)
                 {
@@ -168,7 +179,8 @@ namespace RainWorldRandomizer.Generation
         /// <param name="selectionMethod">Whether defined slugcats should be treated as a whitelist or a blacklist</param>
         /// <param name="slugcats">Slugcats this will apply to. If <paramref name="selectionMethod"/> is Blacklist, will apply to every slugcat except those listed.
         /// If none are listed, will apply to all slugcats</param>
-        public static void AddBlacklistedStart(string regionID, SelectionMethod selectionMethod = SelectionMethod.Blacklist, params SlugcatStats.Name[] slugcats)
+        public static void AddBlacklistedStart(string regionID,
+            SelectionMethod selectionMethod = SelectionMethod.Blacklist, params SlugcatStats.Name[] slugcats)
         {
             foreach (var package in slugcatLogicPackages)
             {
@@ -196,7 +208,8 @@ namespace RainWorldRandomizer.Generation
         /// <param name="selectionMethod">Whether defined slugcats should be treated as a whitelist or a blacklist</param>
         /// <param name="slugcats">Slugcats this will apply to. If <paramref name="selectionMethod"/> is Blacklist, will apply to every slugcat except those listed.
         /// If none are listed, will apply to all slugcats</param>
-        public static void AddBlacklistedRegion(string regionID, RulePatch rule, SelectionMethod selectionMethod = SelectionMethod.Blacklist, params SlugcatStats.Name[] slugcats)
+        public static void AddBlacklistedRegion(string regionID, RulePatch rule,
+            SelectionMethod selectionMethod = SelectionMethod.Blacklist, params SlugcatStats.Name[] slugcats)
         {
             foreach (var package in slugcatLogicPackages)
             {
@@ -245,7 +258,10 @@ namespace RainWorldRandomizer.Generation
             /// </summary>
             /// <param name="rule">The rule that will be applied on top of an existing rule. Leave as null to make this patch do nothing</param>
             /// <param name="overlapMethod">How the rule will be added to the original</param>
-            public RulePatch(AccessRule rule, OverlapMethod overlapMethod = OverlapMethod.Overwrite) : this([rule], [overlapMethod]) { }
+            public RulePatch(AccessRule rule, OverlapMethod overlapMethod = OverlapMethod.Overwrite) : this([rule],
+                [overlapMethod])
+            {
+            }
 
             /// <summary>
             /// Create with multiple patches defined
@@ -269,8 +285,10 @@ namespace RainWorldRandomizer.Generation
 
                     baseRule = overlapMethods[i] switch
                     {
-                        OverlapMethod.AndPrevious => new CompoundAccessRule([baseRule, rules[i]], CompoundAccessRule.CompoundOperation.All),
-                        OverlapMethod.OrPrevious => new CompoundAccessRule([baseRule, rules[i]], CompoundAccessRule.CompoundOperation.Any),
+                        OverlapMethod.AndPrevious => new CompoundAccessRule([baseRule, rules[i]],
+                            CompoundAccessRule.CompoundOperation.All),
+                        OverlapMethod.OrPrevious => new CompoundAccessRule([baseRule, rules[i]],
+                            CompoundAccessRule.CompoundOperation.Any),
                         _ => rules[i]
                     };
                 }
@@ -291,11 +309,14 @@ namespace RainWorldRandomizer.Generation
 
                     rules[0] = overlapMethods[i] switch
                     {
-                        OverlapMethod.AndPrevious => new CompoundAccessRule([rules[0], rules[i]], CompoundAccessRule.CompoundOperation.All),
-                        OverlapMethod.OrPrevious => new CompoundAccessRule([rules[0], rules[i]], CompoundAccessRule.CompoundOperation.Any),
+                        OverlapMethod.AndPrevious => new CompoundAccessRule([rules[0], rules[i]],
+                            CompoundAccessRule.CompoundOperation.All),
+                        OverlapMethod.OrPrevious => new CompoundAccessRule([rules[0], rules[i]],
+                            CompoundAccessRule.CompoundOperation.Any),
                         _ => rules[i]
                     };
                 }
+
                 return rules[0];
             }
 
@@ -321,19 +342,21 @@ namespace RainWorldRandomizer.Generation
         {
             // Cannot climb SB Ravine
             AddSubregion(new SubregionBlueprint("SB", "SBRavine",
-                    ["Echo-SB", "Pearl-SB_ravine", "Broadcast-Chatlog_SB0", "Shelter-SB_S09"],
-                    ["GATE_LF_SB"],
-                    ["SB_S09"],
-                    (new(AccessRule.IMPOSSIBLE_ID), new())));
+                ["Echo-SB", "Pearl-SB_ravine", "Broadcast-Chatlog_SB0", "Shelter-SB_S09"],
+                ["GATE_LF_SB"],
+                ["SB_S09"],
+                (AccessRule.Impossible(), new())));
 
             // The Exterior is split in half at UW_D06 pre-MSC, as there are no grapple worms for crossing
             // You *could* bring a grapple worm from Chimney but that's too out of the way to be in logic
             AddSubregion(new SubregionBlueprint("UW", "UWWall",
-                    ["Pearl-UW", "Echo-UW", "Token-L-UW", "Token-YellowLizard", "Shelter-UW_S01",
-                        "Shelter-UW_S03", "Shelter-UW_S04"],
+                    [
+                        "Pearl-UW", "Echo-UW", "Token-L-UW", "Token-YellowLizard", "Shelter-UW_S01",
+                        "Shelter-UW_S03", "Shelter-UW_S04"
+                    ],
                     ["GATE_SS_UW", "GATE_CC_UW"],
                     ["UW_S01", "UW_S03", "UW_S04"],
-                    (new(), new(AccessRule.IMPOSSIBLE_ID))),
+                    (new(), AccessRule.Impossible())),
                 SelectionMethod.Whitelist,
                 SlugcatStats.Name.White, SlugcatStats.Name.Yellow);
         }
@@ -344,17 +367,18 @@ namespace RainWorldRandomizer.Generation
 
             // Token cache fails to filter this pearl to only Past GW
             AddLocationRule("Pearl-MS",
-                new RulePatch(new TimelineAccessRule(SlugcatStats.Timeline.Artificer, TimelineAccessRule.TimelineOperation.AtOrBefore)));
+                new RulePatch(new TimelineAccessRule(SlugcatStats.Timeline.Artificer,
+                    TimelineAccessRule.TimelineOperation.AtOrBefore)));
 
             // Artificer can't reach underwater GW token
             AddLocationRule("Token-BrotherLongLegs",
-                new RulePatch(new(AccessRule.IMPOSSIBLE_ID)),
+                new RulePatch(AccessRule.Impossible()),
                 SelectionMethod.Whitelist,
                 MoreSlugcatsEnums.SlugcatStatsName.Artificer);
 
             // Waterfront Safari token is in a very silly location for Spearmaster
             AddLocationRule("Token-S-LM",
-                new RulePatch(new(AccessRule.IMPOSSIBLE_ID)),
+                new RulePatch(AccessRule.Impossible()),
                 SelectionMethod.Whitelist,
                 MoreSlugcatsEnums.SlugcatStatsName.Spear);
 
@@ -362,42 +386,47 @@ namespace RainWorldRandomizer.Generation
 
             // Cannot climb SB Ravine
             AddSubregion(new SubregionBlueprint("SB", "SBRavine",
-                    ["Echo-SB", "Pearl-SB_ravine-SB", "Broadcast-Chatlog_SB0-SB", "Shelter-SB_S09"],
-                    ["GATE_LF_SB"],
-                    ["SB_S09"],
-                    (new(AccessRule.IMPOSSIBLE_ID), new())));
+                ["Echo-SB", "Pearl-SB_ravine-SB", "Broadcast-Chatlog_SB0-SB", "Shelter-SB_S09"],
+                ["GATE_LF_SB"],
+                ["SB_S09"],
+                (AccessRule.Impossible(), AccessRule.Empty())));
 
             // The Exterior is split in half at UW_C02 during Rivulet's time, they have a hard time crossing it
             AddSubregion(new SubregionBlueprint("UW", "UWWall",
-                    ["Pearl-UW-UW", "Echo-UW", "Token-S-UW", "Token-L-UW", "Token-YellowLizard-UW",
-                        "Broadcast-Chatlog_Broadcast0-UW", "Shelter-UW_S01", "Shelter-UW_S03",
-                        "Shelter-UW_S04", "DevToken-UW_H01", "DevToken_UW_F01"],
-                    ["GATE_SS_UW", "GATE_CC_UW", "GATE_UW_LC"],
-                    ["UW_S01", "UW_S03", "UW_S04"],
-                    (new TimelineAccessRule(SlugcatStats.Timeline.Yellow, TimelineAccessRule.TimelineOperation.AtOrBefore), new())));
+                [
+                    "Pearl-UW-UW", "Echo-UW", "Token-S-UW", "Token-L-UW", "Token-YellowLizard-UW",
+                    "Broadcast-Chatlog_Broadcast0-UW", "Shelter-UW_S01", "Shelter-UW_S03",
+                    "Shelter-UW_S04", "DevToken-UW_H01", "DevToken_UW_F01"
+                ],
+                ["GATE_SS_UW", "GATE_CC_UW", "GATE_UW_LC"],
+                ["UW_S01", "UW_S03", "UW_S04"],
+                (new TimelineAccessRule(SlugcatStats.Timeline.Yellow, TimelineAccessRule.TimelineOperation.AtOrBefore),
+                    AccessRule.Empty())));
 
             // Only Saint is considered able to climb up into Outskirts filtration
             AddSubregion(new SubregionBlueprint("SU", "SU_Filt",
                     ["Pearl-SU_filt-SU", "Shelter-SU_S05", "DevToken-SU_CAVE01", "DevToken-SU_PMPSTATION01"],
                     ["GATE_OE_SU"],
                     ["SU_S05"],
-                    (new(AccessRule.IMPOSSIBLE_ID), new())),
+                    (AccessRule.Impossible(), AccessRule.Empty())),
                 SelectionMethod.Blacklist,
                 MoreSlugcatsEnums.SlugcatStatsName.Saint);
 
             // The Precipice is completely disconnected from Shoreline
             AddSubregion(new SubregionBlueprint("SL", "SLPrecipice",
-                    ["Shelter-SL_S13", "DevToken-SL_BRIDGE01"],
-                    ["GATE_UW_SL"],
-                    ["SL_S13"],
-                    (new(AccessRule.IMPOSSIBLE_ID), new(AccessRule.IMPOSSIBLE_ID))));
+                ["Shelter-SL_S13", "DevToken-SL_BRIDGE01"],
+                ["GATE_UW_SL"],
+                ["SL_S13"],
+                (AccessRule.Impossible(), AccessRule.Impossible())));
 
             SubregionBlueprint bitterAerie = new("MS", "MSBitterAerie",
-                ["Token-S-MS", "Token-MirosVulture-MS", "Echo-MS", "Shelter-MS_S07", "Shelter-MS_S10",
-                    "Shelter-MS_BITTERSHELTER", "DevToken-MS_SEWERBRIDGE", "DevToken-MS_X02", "DevToken-MS_BITTEREDGE"],
+                [
+                    "Token-S-MS", "Token-MirosVulture-MS", "Echo-MS", "Shelter-MS_S07", "Shelter-MS_S10",
+                    "Shelter-MS_BITTERSHELTER", "DevToken-MS_SEWERBRIDGE", "DevToken-MS_X02", "DevToken-MS_BITTEREDGE"
+                ],
                 ["GATE_SL_MS"],
                 ["MS_S07", "MS_S10", "MS_BITTERSHELTER"],
-                (new(AccessRule.IMPOSSIBLE_ID), new(AccessRule.IMPOSSIBLE_ID)));
+                (AccessRule.Impossible(), AccessRule.Impossible()));
 
             // For most, Bitter Aerie is unreachable
             AddSubregion(bitterAerie,
@@ -405,7 +434,7 @@ namespace RainWorldRandomizer.Generation
                 MoreSlugcatsEnums.SlugcatStatsName.Rivulet, MoreSlugcatsEnums.SlugcatStatsName.Saint);
 
             // For Saint, Bitter Aerie is free
-            bitterAerie.rules = (new(), new());
+            bitterAerie.rules = (AccessRule.Empty(), AccessRule.Empty());
             AddSubregion(bitterAerie,
                 SelectionMethod.Whitelist,
                 MoreSlugcatsEnums.SlugcatStatsName.Saint);
@@ -417,16 +446,16 @@ namespace RainWorldRandomizer.Generation
                 [
                     new CompoundAccessRule(
                     [
-                        new OptionAccessRule("UseEnergyCell"),
+                        new OptionAccessRule(nameof(OptionStruct.useEnergyCell)),
                         new AccessRule("Object-EnergyCell")
                     ], CompoundAccessRule.CompoundOperation.All),
                     new CompoundAccessRule(
                     [
-                        new OptionAccessRule("UseEnergyCell", true),
+                        new OptionAccessRule(nameof(OptionStruct.useEnergyCell), true),
                         new RegionAccessRule("RM")
                     ], CompoundAccessRule.CompoundOperation.All),
                 ], CompoundAccessRule.CompoundOperation.Any),
-                new(AccessRule.IMPOSSIBLE_ID));
+                AccessRule.Impossible());
             AddSubregion(bitterAerie,
                 SelectionMethod.Whitelist,
                 MoreSlugcatsEnums.SlugcatStatsName.Rivulet);
@@ -436,7 +465,7 @@ namespace RainWorldRandomizer.Generation
                     ["Echo-SL", "Shelter-SL_STOP", "DevToken-SL_ROOF04", "DevToken-SL_TEMPLE", "DevToken-SL_ROOF03"],
                     ["GATE_SL_MS"],
                     ["SL_STOP"],
-                    (new(AccessRule.IMPOSSIBLE_ID), new())),
+                    (AccessRule.Impossible(), AccessRule.Empty())),
                 SelectionMethod.Blacklist,
                 MoreSlugcatsEnums.SlugcatStatsName.Saint);
 
@@ -445,7 +474,7 @@ namespace RainWorldRandomizer.Generation
                     ["Shelter-VS_S02"],
                     ["GATE_SL_VS"],
                     ["VS_S02"],
-                    (new(AccessRule.IMPOSSIBLE_ID), new(AccessRule.IMPOSSIBLE_ID))),
+                    (AccessRule.Impossible(), AccessRule.Impossible())),
                 SelectionMethod.Whitelist,
                 MoreSlugcatsEnums.SlugcatStatsName.Artificer);
 
@@ -454,19 +483,20 @@ namespace RainWorldRandomizer.Generation
             // Gourmand needs the mark to enter OE
             AddConnectionRule("GATE_SB_OE",
                 new RulePatch(null),
-                new RulePatch(new("The_Mark"), OverlapMethod.AndPrevious),
+                new RulePatch(new AccessRule("The_Mark"), OverlapMethod.AndPrevious),
                 SelectionMethod.Whitelist,
                 MoreSlugcatsEnums.SlugcatStatsName.Gourmand);
 
             // Outskirts filtration gate has no key and is one way
             AddConnectionRule("GATE_OE_SU",
-                new RulePatch(new(), OverlapMethod.Overwrite),
-                new RulePatch(new(AccessRule.IMPOSSIBLE_ID)));
+                new RulePatch(AccessRule.Empty(), OverlapMethod.Overwrite),
+                new RulePatch(AccessRule.Impossible()));
 
             // Metropolis can be accessed if the option is enabled
             AddConnectionRule("GATE_UW_LC",
                 new RulePatch(null),
-                new RulePatch(new OptionAccessRule("ForceOpenMetropolis"), OverlapMethod.AndPrevious),
+                new RulePatch(new OptionAccessRule(nameof(OptionStruct.allowMetroForOthers)),
+                    OverlapMethod.AndPrevious),
                 SelectionMethod.Blacklist,
                 MoreSlugcatsEnums.SlugcatStatsName.Artificer);
 
@@ -475,8 +505,8 @@ namespace RainWorldRandomizer.Generation
                 new RulePatch(null),
                 new RulePatch(new CompoundAccessRule(
                     [
-                        new("The_Mark"),
-                        new("IdDrone")
+                        new AccessRule("The_Mark"),
+                        new AccessRule("IdDrone")
                     ], CompoundAccessRule.CompoundOperation.All),
                     OverlapMethod.AndPrevious),
                 SelectionMethod.Whitelist,
@@ -485,19 +515,20 @@ namespace RainWorldRandomizer.Generation
             // Submerged can be accessed if the option is enabled
             AddConnectionRule("GATE_MS_SL",
                 new RulePatch(null),
-                new RulePatch(new OptionAccessRule("ForceOpenSubmerged"), OverlapMethod.AndPrevious),
+                new RulePatch(new OptionAccessRule(nameof(OptionStruct.allowSubmergedForOthers)),
+                    OverlapMethod.AndPrevious),
                 SelectionMethod.Blacklist,
                 MoreSlugcatsEnums.SlugcatStatsName.Rivulet);
 
             // Bitter Aerie to above LttM has no key and is one way
             AddConnectionRule("GATE_SL_MS",
-                new RulePatch(new(AccessRule.IMPOSSIBLE_ID)),
-                new RulePatch(new()));
+                new RulePatch(AccessRule.Impossible()),
+                new RulePatch(AccessRule.Empty()));
 
             // Artificer cannot traverse Sump Tunnel
             AddConnectionRule("GATE_SL_VS",
-                new RulePatch(new(AccessRule.IMPOSSIBLE_ID)),
-                new RulePatch(new(AccessRule.IMPOSSIBLE_ID)),
+                new RulePatch(AccessRule.Impossible()),
+                new RulePatch(AccessRule.Impossible()),
                 SelectionMethod.Whitelist,
                 MoreSlugcatsEnums.SlugcatStatsName.Artificer);
 
@@ -506,7 +537,7 @@ namespace RainWorldRandomizer.Generation
             // Create a connection to Rubicon, which has no gate to it
             AddConnection(new ConnectionBlueprint("FALL_SB_HR",
                     ["SB", "HR"],
-                    (new KarmaAccessRule(10), new(AccessRule.IMPOSSIBLE_ID))),
+                    (new KarmaAccessRule(10), AccessRule.Impossible())),
                 SelectionMethod.Whitelist,
                 MoreSlugcatsEnums.SlugcatStatsName.Saint);
 
@@ -522,7 +553,7 @@ namespace RainWorldRandomizer.Generation
 
             // Remove Submerged unless option is enabled
             AddBlacklistedRegion("MS",
-                new RulePatch(new OptionAccessRule("ForceOpenSubmerged", true)),
+                new RulePatch(new OptionAccessRule(nameof(OptionStruct.allowSubmergedForOthers), true)),
                 SelectionMethod.Blacklist,
                 MoreSlugcatsEnums.SlugcatStatsName.Rivulet);
         }

@@ -7,52 +7,59 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEngine;
 using RainWorldRandomizer.Menu;
+using RainWorldRandomizer.SaveData;
 
 namespace RainWorldRandomizer
 {
     [BepInDependency("rwmodding.coreorg.rk", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("franklygd.extendedcollectiblestracker", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("aissurtievos.improvedcollectiblestracker", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("slime-cubed.devconsole", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInPlugin(PLUGIN_GUID, PLUGIN_NAME, PLUGIN_VERSION)]
     public class Plugin : BaseUnityPlugin
     {
         public const string PLUGIN_GUID = "salty_syrup.check_randomizer";
         public const string PLUGIN_NAME = "Randomizer";
-        public const string PLUGIN_VERSION = "1.6.5";
+        public const string PLUGIN_VERSION = "1.7.0";
 
         internal static BepInEx.Logging.ManualLogSource Log;
 
-        public static Plugin Singleton = null;
+        public static Plugin Singleton;
         public static ManagerBase RandoManager = null;
-        private static List<LogicAddon> logicAddons = [];
 
-        public CollectTokenHandler collectTokenHandler;
+        private static List<LogicAddon> _logicAddons = [];
 
-        private OptionsMenu options;
+        // A map of every region to its display name
+        public static Dictionary<string, string> RegionNamesMap = [];
 
-        public RainWorld rainWorld;
-        public WeakReference<RainWorldGame> _game = new(null);
-        public RainWorldGame Game
+        // A map of the 'correct' region acronyms for each region depending on current slugcat
+        public static Dictionary<SlugcatStats.Name, Dictionary<string, string>> ProperRegionMap = [];
+        public static Dictionary<string, RegionGate.GateRequirement[]> DefaultGateRequirements = [];
+
+        public static bool RandomizerActive
         {
-            get
-            {
-                if (_game.TryGetTarget(out RainWorldGame g)) return g;
-                else return null;
-            }
-            set
-            {
-                _game = new WeakReference<RainWorldGame>(value);
-            }
+            get { return RandoManager?.isRandomizerActive is true; }
         }
 
-        // Queue of pending notifications to be sent to the player in-game
-        public Queue<MessageText> notifQueue = new();
+        public static bool ArchipelagoActive
+        {
+            get { return RandoManager is ManagerArchipelago; }
+        }
 
-        // A map of every region to it's display name
-        public static Dictionary<string, string> RegionNamesMap = [];
-        // A map of the 'correct' region acronyms for each region depending on current slugcat
-        public static Dictionary<string, string> ProperRegionMap = [];
-        public static Dictionary<string, RegionGate.GateRequirement[]> defaultGateRequirements = [];
+        public static ManagerArchipelago ArchipelagoManager
+        {
+            get { return RandoManager as ManagerArchipelago; }
+        }
+
+        public static ManagerVanilla VanillaManager
+        {
+            get { return RandoManager as ManagerVanilla; }
+        }
+
+        public static ModManager.Mod Mod
+        {
+            get { return ModManager.ActiveMods.First(m => m.id == PLUGIN_GUID); }
+        }
 
         /// <summary>Whether there are any third-party regions.</summary>
         public static bool AnyThirdPartyRegions
@@ -65,7 +72,7 @@ namespace RainWorldRandomizer
                         "CC", "CL", "DM", "DS", "GW", "HI", "HR", "LC", "LF", "LM", "MS",
                         "OE", "RM", "SB", "SH", "SI", "SL", "SS", "SU", "UG", "UW", "VS",
                         "WVWA", "WVWB", "WRRA", "WPGA", "WARA", "WARB", "WARC", "WARD",
-                        "WARE", "WARF",  "WARG", "WMPA", "WAUA", "WBLA", "WPTA", "WRFA",
+                        "WARE", "WARF", "WARG", "WMPA", "WAUA", "WBLA", "WPTA", "WRFA",
                         "WRFB", "WRSA", "WSKA", "WSKB", "WSKC", "WSKD", "WTDA", "WTDB",
                         "WORA", "WDSR", "WGWR", "WHIR", "WSSR", "WSUR",
                     ])
@@ -73,13 +80,21 @@ namespace RainWorldRandomizer
             }
         }
 
-        public enum GateBehavior
+        private OptionsMenu options;
+
+        // Queue of pending notifications to be sent to the player in-game
+        private static Queue<MessageText> _notifQueue = new();
+
+        public RainWorld rainWorld;
+        private WeakReference<RainWorldGame> _game = new(null);
+
+        public RainWorldGame Game
         {
-            OnlyKey, // Only keys matter, karma not required
-            KeyAndKarma, // Need both key and karma
-            KeyOrKarma, // Key allows bypassing karma requirement
-            OnlyKarma // Keys not needed, normal gate behavior
+            get { return _game.TryGetTarget(out RainWorldGame g) ? g : null; }
+            set { _game = new WeakReference<RainWorldGame>(value); }
         }
+
+        // --- LOADING STEPS ---
 
         public void OnEnable()
         {
@@ -98,13 +113,12 @@ namespace RainWorldRandomizer
                 return;
             }
 
-            collectTokenHandler = new CollectTokenHandler();
             options = new OptionsMenu();
 
             // Create hooks
             try
             {
-                collectTokenHandler.ApplyHooks();
+                CollectTokenHandler.ApplyHooks();
                 MenuHooks.ApplyHooks();
                 TokenCachePatcher.ApplyHooks();
 
@@ -115,6 +129,7 @@ namespace RainWorldRandomizer
                 SpearmasterCutscenes.ApplyHooks();
                 SleepScreenHooks.ApplyHooks();
                 FlowerCheckHandler.ApplyHooks();
+                SaveDataHooks.ApplyHooks();
 
                 LocationColorizer.ApplyHooks();
                 TrapsHandler.ApplyHooks();
@@ -153,7 +168,7 @@ namespace RainWorldRandomizer
             // Remove hooks
             try
             {
-                collectTokenHandler.RemoveHooks();
+                CollectTokenHandler.RemoveHooks();
                 MenuHooks.RemoveHooks();
                 TokenCachePatcher.RemoveHooks();
 
@@ -164,6 +179,7 @@ namespace RainWorldRandomizer
                 SpearmasterCutscenes.RemoveHooks();
                 SleepScreenHooks.RemoveHooks();
                 FlowerCheckHandler.RemoveHooks();
+                SaveDataHooks.RemoveHooks();
 
                 LocationColorizer.RemoveHooks();
                 TrapsHandler.RemoveHooks();
@@ -183,24 +199,42 @@ namespace RainWorldRandomizer
                 Log.LogError(e);
             }
         }
-        
+
         public void UnloadResources(On.RainWorld.orig_UnloadResources orig, RainWorld self)
         {
             orig(self);
             Futile.atlasManager.UnloadAtlas("Atlases/randomizer");
         }
-        
+
         public void LoadResources(On.RainWorld.orig_LoadModResources orig, RainWorld self)
         {
             orig(self);
             Futile.atlasManager.LoadAtlas("Atlases/randomizer");
+            Futile.atlasManager.LoadImage("illustrations/randomizerpage");
+            Futile.atlasManager.LoadImage("illustrations/inv_neutral");
+            Futile.atlasManager.LoadImage("illustrations/inv_agony");
+            Futile.atlasManager.LoadImage("illustrations/inv_blush");
+            Futile.atlasManager.LoadImage("illustrations/inv_tired");
+            Futile.atlasManager.LoadImage("illustrations/inv_angy");
+            Futile.atlasManager.LoadImage("illustrations/inv_emotion");
+            Futile.atlasManager.LoadImage("illustrations/inv_dead");
+            Futile.atlasManager.LoadImage("illustrations/inv_thonk");
+            Futile.atlasManager.LoadImage("illustrations/inv_ditto");
+            Futile.atlasManager.LoadImage("illustrations/inv_glitch");
+            Futile.atlasManager.LoadImage("illustrations/import_scug");
+            // Texture2D texture2D = new(0, 0);
+            // texture2D.LoadRawTextureData(File.ReadAllBytes(AssetManager.ResolveFilePath("illustrations/randomizerpage.png")));
+            // texture2D.filterMode = FilterMode.Point;
+            // Futile.atlasManager.LoadAtlasFromTexture("randomizerpage", texture2D, false);
 
             // If you try to load an already loaded AssetBundle,
             // a message gets logged to exceptionLog.txt but no exception is actually thrown.
             if (AssetBundle.GetAllLoadedAssetBundles().Any(a => a.name == "rando")) return;
 
             AssetBundle assetBundle = AssetBundle.LoadFromFile(AssetManager.ResolveFilePath("AssetBundles/rando"));
-            self.Shaders.Add("Rando.WarpTear", FShader.CreateShader("Rando.WarpTear", assetBundle.LoadAsset<Shader>("Assets/Shaders/RandoWarpTear.shader")));
+            self.Shaders.Add("Rando.WarpTear",
+                FShader.CreateShader("Rando.WarpTear",
+                    assetBundle.LoadAsset<Shader>("Assets/Shaders/RandoWarpTear.shader")));
         }
 
         public void OnModsInit(On.RainWorld.orig_OnModsInit orig, RainWorld self)
@@ -221,6 +255,7 @@ namespace RainWorldRandomizer
 
             Constants.InitializeConstants();
             CustomRegionCompatability.Init();
+            _logicAddons.Clear();
         }
 
         public void PostModsInit(On.RainWorld.orig_PostModsInit orig, RainWorld self)
@@ -235,6 +270,7 @@ namespace RainWorldRandomizer
 
             // Don't even need to save this, it's stored in the addon list
             if (ModManager.MSC) _ = new InvCompat();
+            if (ModManager.Watcher) _ = new WatcherCompat();
         }
 
         /// <summary>
@@ -259,10 +295,15 @@ namespace RainWorldRandomizer
 
             // Make the logic time
             CustomLogicBuilder.DefineLogic();
-            foreach (LogicAddon addon in logicAddons) addon.DefineLogic();
+            foreach (LogicAddon addon in _logicAddons) addon.DefineLogic();
+
+            if (DevConsoleCompatibility.Enabled)
+                DevConsoleCompatibility.RegisterCommands();
         }
 
-        public static void AddLogicAddon(LogicAddon addon) => logicAddons.Add(addon);
+        // --- HELPERS ---
+
+        public static void AddLogicAddon(LogicAddon addon) => _logicAddons.Add(addon);
 
         public static AbstractPhysicalObject ItemToAbstractObject(Unlock.Item item, Room spawnRoom)
         {
@@ -284,32 +325,33 @@ namespace RainWorldRandomizer
                 return null;
             }
 
-            if (item.type is DataPearl.AbstractDataPearl.DataPearlType itemPearlType)
+            switch (item.type)
             {
-                if (itemPearlType == MoreSlugcatsEnums.DataPearlType.Spearmasterpearl)
-                {
+                // Spearmaster Pearl
+                case DataPearl.AbstractDataPearl.DataPearlType itemPearlType 
+                    when itemPearlType == MoreSlugcatsEnums.DataPearlType.Spearmasterpearl:
+                    
                     return new SpearMasterPearl.AbstractSpearMasterPearl(world, null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), -1, -1, null);
-                }
-                else
-                {
-                    return new DataPearl.AbstractDataPearl(world, AbstractPhysicalObject.AbstractObjectType.DataPearl, null,
+                // Specific Pearl
+                case DataPearl.AbstractDataPearl.DataPearlType itemPearlType:
+                    
+                    return new DataPearl.AbstractDataPearl(world, AbstractPhysicalObject.AbstractObjectType.DataPearl,
+                        null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), -1, -1, null,
                         itemPearlType);
-                }
-            }
-            else if (item.type is AbstractPhysicalObject.AbstractObjectType itemObjectType)
-            {
-                // Normal objects that need special treatment
-                if (itemObjectType == AbstractPhysicalObject.AbstractObjectType.DataPearl)
-                {
-                    return new DataPearl.AbstractDataPearl(world, AbstractPhysicalObject.AbstractObjectType.DataPearl, null,
+                // Generic Pearl
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType
+                    when itemObjectType == AbstractPhysicalObject.AbstractObjectType.DataPearl:
+                    
+                    return new DataPearl.AbstractDataPearl(world, AbstractPhysicalObject.AbstractObjectType.DataPearl,
+                        null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), -1, -1, null,
                         DataPearl.AbstractDataPearl.DataPearlType.Misc);
-                }
                 // Various spear types are all still "Spear"
-                if (itemObjectType == AbstractPhysicalObject.AbstractObjectType.Spear)
-                {
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType
+                    when itemObjectType == AbstractPhysicalObject.AbstractObjectType.Spear:
+                    
                     return new AbstractSpear(world, null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(),
                         item.id is "FireSpear" or "ExplosiveSpear", item.id == "ElectricSpear")
@@ -317,78 +359,93 @@ namespace RainWorldRandomizer
                         poison = item.id is "PoisonSpear" ? 1 : 0,
                         poisonHue = UnityEngine.Random.value,
                         // Whether the spear is a hell spear is solely determined by whether it has a hue assigned
-                        hue = item.id is "HellSpear" ? Mathf.Lerp(0.35f, 0.6f, RWCustom.Custom.ClampedRandomVariation(0.5f, 0.5f, 2f)) : 0f
+                        hue = item.id is "HellSpear"
+                            ? Mathf.Lerp(0.35f, 0.6f, RWCustom.Custom.ClampedRandomVariation(0.5f, 0.5f, 2f))
+                            : 0f
                     };
-                }
-                if (ModManager.DLCShared && itemObjectType == DLCSharedEnums.AbstractObjectType.LillyPuck)
-                {
+                // Lillypuck
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType
+                    when ModManager.DLCShared && itemObjectType == DLCSharedEnums.AbstractObjectType.LillyPuck:
+                    
                     return new LillyPuck.AbstractLillyPuck(world, null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), 3, -1, -1, null);
-                }
-                if (itemObjectType == AbstractPhysicalObject.AbstractObjectType.WaterNut)
-                {
+                // Bubble Fruit
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType
+                    when itemObjectType == AbstractPhysicalObject.AbstractObjectType.WaterNut:
+                    
                     return new WaterNut.AbstractWaterNut(world, null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), -1, -1, null, false);
-                }
-                if (itemObjectType == AbstractPhysicalObject.AbstractObjectType.DangleFruit)
-                {
+                // Blue / Rot Fruit
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType
+                    when itemObjectType == AbstractPhysicalObject.AbstractObjectType.DangleFruit:
+                    
                     return new DangleFruit.AbstractDangleFruit(world, null,
-                        new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), -1, -1, item.id == "RotFruit", null);
-                }
-                if (itemObjectType == AbstractPhysicalObject.AbstractObjectType.SporePlant)
-                {
+                        new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), -1, -1,
+                        item.id == "RotFruit", null);
+                // Beehive
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType
+                    when itemObjectType == AbstractPhysicalObject.AbstractObjectType.SporePlant:
+                    
                     return new SporePlant.AbstractSporePlant(world, null,
-                        new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), -1, -1, null, false, true);
-                }
-                if (ModManager.Watcher && itemObjectType == AbstractPhysicalObject.AbstractObjectType.GraffitiBomb)
-                {
+                        new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), -1, -1, null, false,
+                        true);
+                // Graffiti Bomb
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType when ModManager.Watcher &&
+                    itemObjectType == AbstractPhysicalObject.AbstractObjectType.GraffitiBomb:
+                    
                     return new GraffitiBomb.AbstractGraffitiBomb(world, null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), -1, -1, null);
-                }
                 // Handles all generic consumables
-                if (AbstractConsumable.IsTypeConsumable(itemObjectType))
-                {
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType
+                    when AbstractConsumable.IsTypeConsumable(itemObjectType):
+                    
                     return new AbstractConsumable(world, itemObjectType, null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), -1, -1, null);
-                }
-                if (itemObjectType == AbstractPhysicalObject.AbstractObjectType.VultureMask)
+                // Vulture Mask
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType
+                    when itemObjectType == AbstractPhysicalObject.AbstractObjectType.VultureMask:
                 {
                     EntityID newID = world.game.GetNewID();
                     return new VultureMask.AbstractVultureMask(world, null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), newID, newID.RandomSeed, false);
                 }
-                if (itemObjectType == AbstractPhysicalObject.AbstractObjectType.BubbleGrass)
-                {
+                // Bubble Weed
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType
+                    when itemObjectType == AbstractPhysicalObject.AbstractObjectType.BubbleGrass:
+                    
                     return new BubbleGrass.AbstractBubbleGrass(world, null,
-                        new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), 1f, -1, -1, null)
-                    { isConsumed = false };
-                }
-                if (itemObjectType == AbstractPhysicalObject.AbstractObjectType.EggBugEgg)
-                {
+                            new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), 1f, -1, -1, null)
+                        { isConsumed = false };
+                // Eggbug Egg
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType
+                    when itemObjectType == AbstractPhysicalObject.AbstractObjectType.EggBugEgg:
+                    
                     return new EggBugEgg.AbstractBugEgg(world, null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(),
                         Mathf.Lerp(-0.15f, 0.1f, RWCustom.Custom.ClampedRandomVariation(0.5f, 0.5f, 2f)));
-                }
-                if (ModManager.MSC && itemObjectType == MoreSlugcatsEnums.AbstractObjectType.FireEgg)
-                {
+                // Fire Egg
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType 
+                    when ModManager.MSC && itemObjectType == MoreSlugcatsEnums.AbstractObjectType.FireEgg:
+                    
                     return new FireEgg.AbstractBugEgg(world, null,
-                        new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(),
+                        new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(), 
                         Mathf.Lerp(0.35f, 0.6f, RWCustom.Custom.ClampedRandomVariation(0.5f, 0.5f, 2f)));
-                }
-                if (ModManager.MSC && itemObjectType == MoreSlugcatsEnums.AbstractObjectType.JokeRifle)
-                {
+                // Joke Rifle
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType 
+                    when ModManager.MSC && itemObjectType == MoreSlugcatsEnums.AbstractObjectType.JokeRifle:
+                    
                     return new JokeRifle.AbstractRifle(world, null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID(),
                         JokeRifle.AbstractRifle.AmmoType.Rock);
-                }
-
                 // Default case
-                return new AbstractPhysicalObject(world, itemObjectType, null,
+                case AbstractPhysicalObject.AbstractObjectType itemObjectType:
+                    
+                    return new AbstractPhysicalObject(world, itemObjectType, null,
                         new WorldCoordinate(spawnRoom.index, -1, -1, 0), world.game.GetNewID());
+                default:
+                    Log.LogError($"Item type \"{item.type}\" is not a valid object type");
+                    return null;
             }
-
-            Log.LogError($"Item type \"{item.type}\" is not a valid object type");
-            return null;
         }
 
         /// <summary>
@@ -399,13 +456,15 @@ namespace RainWorldRandomizer
         {
             bool hasKeyForGate = RandoManager.IsGateOpen(gateName) ?? false;
             RegionGate.GateRequirement[] newRequirements =
-                defaultGateRequirements.TryGetValue(gateName, out RegionGate.GateRequirement[] v)
-                ? (RegionGate.GateRequirement[])v.Clone()
-                : [RegionGate.GateRequirement.OneKarma, RegionGate.GateRequirement.OneKarma];
+                DefaultGateRequirements.TryGetValue(gateName, out RegionGate.GateRequirement[] v)
+                    ? (RegionGate.GateRequirement[])v.Clone()
+                    : [RegionGate.GateRequirement.OneKarma, RegionGate.GateRequirement.OneKarma];
             RegionGate.GateRequirement[] origRequirements = (RegionGate.GateRequirement[])newRequirements.Clone();
 
             // Change default Metropolis gate karma
-            if (gateName.Equals("GATE_UW_LC") && RandoOptions.ForceOpenMetropolis 
+            if (gateName.Equals("GATE_UW_LC") 
+                && RandoManager is not ManagerArchipelago
+                && RandoOptions.ForceOpenMetropolis
                 && RandoManager.currentSlugcat != MoreSlugcatsEnums.SlugcatStatsName.Artificer)
             {
                 origRequirements[0] = RegionGate.GateRequirement.FiveKarma;
@@ -413,24 +472,24 @@ namespace RainWorldRandomizer
             }
 
             // Decide gate behavior
-            GateBehavior gateBehavior;
+            RandoOptions.GateBehavior gateBehavior;
             if (RandoManager is ManagerArchipelago)
             {
-                gateBehavior = ArchipelagoConnection.gateBehavior;
+                gateBehavior = RandoOptions.CurGateBehavior;
             }
             else if (RandoOptions.StartMinimumKarma)
             {
-                gateBehavior = GateBehavior.OnlyKey;
+                gateBehavior = RandoOptions.GateBehavior.OnlyKey;
             }
             else
             {
-                gateBehavior = GateBehavior.KeyAndKarma;
+                gateBehavior = RandoOptions.GateBehavior.KeyAndKarma;
             }
 
             // Apply behavior
             switch (gateBehavior)
             {
-                case GateBehavior.OnlyKey:
+                case RandoOptions.GateBehavior.OnlyKey:
                     if (hasKeyForGate)
                     {
                         newRequirements[0] = RegionGate.GateRequirement.OneKarma;
@@ -441,23 +500,27 @@ namespace RainWorldRandomizer
                         newRequirements[0] = RegionGate.GateRequirement.DemoLock;
                         newRequirements[1] = RegionGate.GateRequirement.DemoLock;
                     }
+
                     break;
-                case GateBehavior.KeyAndKarma:
+                case RandoOptions.GateBehavior.KeyAndKarma:
                     if (!hasKeyForGate)
                     {
                         newRequirements[0] = RegionGate.GateRequirement.DemoLock;
                         newRequirements[1] = RegionGate.GateRequirement.DemoLock;
                     }
+
                     break;
-                case GateBehavior.KeyOrKarma:
+                case RandoOptions.GateBehavior.KeyOrKarma:
                     if (hasKeyForGate)
                     {
                         newRequirements[0] = RegionGate.GateRequirement.OneKarma;
                         newRequirements[1] = RegionGate.GateRequirement.OneKarma;
                     }
+
                     break;
-                case GateBehavior.OnlyKarma:
+                case RandoOptions.GateBehavior.OnlyKarma:
                     // Nothing to be done here, use vanilla mechanics
+                    hasKeyForGate = true;
                     break;
             }
 
@@ -471,10 +534,12 @@ namespace RainWorldRandomizer
             // Ensure proper Metro gate behavior for Arty
             if (ModManager.MSC)
             {
-                if (origRequirements[0] == MoreSlugcatsEnums.GateRequirement.RoboLock) newRequirements[0] = origRequirements[0];
-                if (origRequirements[1] == MoreSlugcatsEnums.GateRequirement.RoboLock) newRequirements[1] = origRequirements[1];
-                if (gateName == "GATE_SB_OE" 
-                    && RandoManager.currentSlugcat == MoreSlugcatsEnums.SlugcatStatsName.Gourmand 
+                if (origRequirements[0] == MoreSlugcatsEnums.GateRequirement.RoboLock && hasKeyForGate)
+                    newRequirements[0] = origRequirements[0];
+                if (origRequirements[1] == MoreSlugcatsEnums.GateRequirement.RoboLock && hasKeyForGate)
+                    newRequirements[1] = origRequirements[1];
+                if (gateName == "GATE_SB_OE"
+                    && RandoManager.currentSlugcat == MoreSlugcatsEnums.SlugcatStatsName.Gourmand
                     && !RandoManager.GivenMark)
                 {
                     newRequirements[0] = MoreSlugcatsEnums.GateRequirement.OELock;
@@ -503,12 +568,36 @@ namespace RainWorldRandomizer
             }
         }
 
+        public static void QueueNotify(MessageText msg)
+        {
+            _notifQueue.Enqueue(msg);
+        }
+
+        public static void DisplayNextNotification()
+        {
+            if (_notifQueue.Count > 0)
+            {
+                if (RandoOptions.DisableNotificationQueue)
+                {
+                    _notifQueue.Dequeue();
+                }
+                else if (RandoOptions.legacyNotifications.Value)
+                {
+                    Singleton.DisplayLegacyNotification();
+                }
+                else if (MenuHooks.CurrentChatLog is not null)
+                {
+                    MenuHooks.CurrentChatLog.AddMessage(_notifQueue.Dequeue());
+                }
+            }
+        }
+
         public void DisplayLegacyNotification()
         {
             if (Game == null) return;
 
             // If there are several messages waiting, move through them quicker
-            bool hurry = notifQueue.Count > 3;
+            bool hurry = _notifQueue.Count > 3;
             // If we have any pending messages and are in the actual game loop
 
             if (Game.session.Players[0]?.realizedCreature?.room != null
@@ -516,7 +605,7 @@ namespace RainWorldRandomizer
                 && Game.manager.currentMainLoop.ID == ProcessManager.ProcessID.Game)
 
             {
-                string message = string.Join("", notifQueue.Dequeue().strings);
+                string message = string.Join("", _notifQueue.Dequeue().strings);
                 if (message.Contains("//"))
                 {
                     string[] split = Regex.Split(message, "//");
@@ -540,8 +629,12 @@ namespace RainWorldRandomizer
             string[] gateSplit = Regex.Split(gate, "_");
             if (gateSplit.Length < 3) return gate;
 
-            string properAcro1 = ProperRegionMap.ContainsKey(gateSplit[1]) ? ProperRegionMap[gateSplit[1]] : "";
-            string properAcro2 = ProperRegionMap.ContainsKey(gateSplit[2]) ? ProperRegionMap[gateSplit[2]] : "";
+            string properAcro1 = ProperRegionMap[slugcat].ContainsKey(gateSplit[1])
+                ? ProperRegionMap[slugcat][gateSplit[1]]
+                : "";
+            string properAcro2 = ProperRegionMap[slugcat].ContainsKey(gateSplit[2])
+                ? ProperRegionMap[slugcat][gateSplit[2]]
+                : "";
             string name1 = RegionNamesMap.TryGetValue(properAcro1, out var reg1) ? reg1 : "nullRegion";
             string name2 = RegionNamesMap.TryGetValue(properAcro2, out var reg2) ? reg2 : "nullRegion";
             string output = gate switch
@@ -550,11 +643,11 @@ namespace RainWorldRandomizer
                 "GATE_UW_SS" => "Five Pebbles <-> Underhang",
                 _ => $"{name1} <-> {name2}",
             };
-            if (Constants.OneWayGates.ContainsKey(gate))
+            if (Constants.OneWayGates.TryGetValue(gate, out bool oneWay))
             {
                 output = $"{name1}" +
-                    $" {(Constants.OneWayGates[gate] ? "<-" : "->")} " +
-                    $"{name2}";
+                         $" {(oneWay ? "<-" : "->")} " +
+                         $"{name2}";
             }
 
             return output;
@@ -573,6 +666,27 @@ namespace RainWorldRandomizer
             }
 
             return output;
+        }
+
+        /// <summary>
+        /// Populate the proper region map for a given slugcat.
+        /// This operation is extremely costly, avoid calling until a loading screen or something when this is needed.
+        /// </summary>
+        public static void SetupProperRegionMap(SlugcatStats.Name slugcat)
+        {
+            // It's the GetProperRegionAcronym that's the costly part.
+            // It loops through the entire world folder and reads in every single equivalences file.
+            // This combined with needing to do it once for each region makes this function
+            // take up to 5 seconds with both DLCs enabled.
+            if (ProperRegionMap.ContainsKey(slugcat)) return;
+
+            ProperRegionMap[slugcat] = [];
+            foreach (string region in Region.GetFullRegionOrder()
+                         .Where(region => !ProperRegionMap[slugcat].ContainsKey(region)))
+            {
+                ProperRegionMap[slugcat][region] =
+                    Region.GetProperRegionAcronym(SlugcatStats.SlugcatToTimeline(slugcat), region);
+            }
         }
     }
 }
