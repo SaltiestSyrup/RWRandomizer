@@ -6,6 +6,7 @@ using Menu.Remix;
 using Menu.Remix.MixedUI;
 using Menu.Remix.MixedUI.ValueTypes;
 using MonoMod.Utils;
+using Newtonsoft.Json;
 using RWCustom;
 using UnityEngine;
 using RWMenu = Menu.Menu;
@@ -27,6 +28,7 @@ public class OptionsDialog : Dialog, SelectOneButton.SelectOneButtonOwner
     private Tab[] tabs;
     private SimpleButton exitButton;
     private SimpleButton finishButton;
+    private SimpleButton clipboardButton;
     
     // Vars
     public bool failedToInitialize = false;
@@ -37,6 +39,7 @@ public class OptionsDialog : Dialog, SelectOneButton.SelectOneButtonOwner
     private bool usingWatcher;
     public SaveFile saveFile;
     private Action saveOptionsCallback;
+    private string clipboardText;
     
     public OptionsDialog(ProcessManager manager, Mode mode, string slugcat, bool usingDownpour, bool usingWatcher) : base(manager)
     {
@@ -143,6 +146,23 @@ public class OptionsDialog : Dialog, SelectOneButton.SelectOneButtonOwner
             Plugin.Log.LogError($"An Exception occured while populating OptionsDialog from a SaveFile:\n{e}");
             failedToInitialize = true;
         }
+        
+        // --- Copy to Clipboard Button (if applicable)
+        if (mode == Mode.StandaloneView)
+        {
+            clipboardButton = new SimpleButton(this, pages[0], "COPY TO CLIPBOARD", "COPY_CLIPBOARD",
+                roundedRect.pos + new Vector2(5f, 5f),
+                new Vector2(150f, 30f));
+            pages[0].subObjects.Add(clipboardButton);
+
+            clipboardText = JsonConvert.SerializeObject(new CompleteOptionStruct 
+            { 
+                slugcat = file.slugcat, 
+                MSC = file.isDownpourDLC, 
+                Watcher = file.isWatcherDLC, 
+                options = file.options
+            });
+        }
     }
 
     public override void Singal(MenuObject sender, string message)
@@ -158,6 +178,10 @@ public class OptionsDialog : Dialog, SelectOneButton.SelectOneButtonOwner
             case "CLOSE_OPTIONS_EXIT":
                 PlaySound(SoundID.MENU_Button_Standard_Button_Pressed);
                 manager.StopSideProcess(this);
+                break;
+            case "COPY_CLIPBOARD":
+                PlaySound(SoundID.MENU_Button_Successfully_Assigned);
+                UniClipboard.SetText(clipboardText);
                 break;
         }
     }
