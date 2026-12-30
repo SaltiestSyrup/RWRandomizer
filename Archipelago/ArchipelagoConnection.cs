@@ -411,7 +411,10 @@ namespace RainWorldRandomizer
                 };
 
                 // If MSC disabled default to ascension
-                if (!IsMSC && campaignString != "Red") completionCondition = CompletionCondition.Ascension;
+                if (!ModManager.MSC && campaignString != "Red")
+                {
+                    ConnectedOptions.goalCondition = RandoOptions.CompletionCondition.Ascension;
+                }
             }
 
             // Choose starting den
