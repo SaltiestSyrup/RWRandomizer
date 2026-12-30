@@ -1,6 +1,7 @@
 using System.Linq;
 using DevConsole;
 using DevConsole.Commands;
+using Menu.Remix;
 using Newtonsoft.Json;
 using RainWorldRandomizer.Generation;
 using UnityEngine;
@@ -33,20 +34,14 @@ public static class DevConsoleCompatibility
             .Run(_ => ArchipelagoConnection.SendCompletion())
             .Register();
         
-        new CommandBuilder("rando_test_serialize")
-            .Run(_ =>
-            {
-                CompleteOptionStruct options = new CompleteOptionStruct
-                {
-                    slugcat = "White",
-                    MSC = true,
-                    Watcher = true,
-                    options = OptionStruct.FromRandom(8)
-                };
-                string serialized = JsonConvert.SerializeObject(options);
-                GameConsole.WriteLine(serialized);
-                Plugin.Log.LogDebug(serialized);
-            })
+        new CommandBuilder("rando_randomized_options")
+            .Run(CommandRandomOptions)
+            .AutoComplete(
+            [
+                CustomLogicBuilder.GetPlayableSlugcats().Select(s => s.value).ToArray(),
+                ["False", "True"],
+                ["False", "True"]
+            ])
             .Register();
     }
 
@@ -93,5 +88,34 @@ public static class DevConsoleCompatibility
         {
             GameConsole.WriteLine(Fuzzer.DebugBulkGeneration(numGens));
         }
+    }
+
+    private static void CommandRandomOptions(string[] args)
+    {
+        if (args.Length < 1 || !ExtEnumBase.TryParse(typeof(SlugcatStats.Name), args[0], true, out ExtEnumBase slugcat))
+        {
+            GameConsole.WriteLine($"First argument must be a valid SlugcatStats.Name.", Color.red);
+            return;
+        }
+        if (args.Length < 3 
+            || !bool.TryParse(args[1], out bool msc) 
+            || !bool.TryParse(args[2], out bool watcher))
+        {
+            GameConsole.WriteLine("Second and third arguments must be either \"True\" or \"False\".", Color.red);
+            return;
+        }
+        
+        CompleteOptionStruct options = new CompleteOptionStruct
+        {
+            slugcat = slugcat.value,
+            MSC = msc,
+            Watcher = watcher,
+            options = OptionStruct.FromRandom(Random.Range(0, int.MaxValue))
+        };
+        string serialized = JsonConvert.SerializeObject(options);
+        UniClipboard.SetText(serialized);
+        
+        GameConsole.WriteLine(serialized);
+        GameConsole.WriteLine("\nRandomized options copied to Clipboard!");
     }
 }
