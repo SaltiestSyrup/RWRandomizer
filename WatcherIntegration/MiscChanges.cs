@@ -75,7 +75,7 @@ namespace RainWorldRandomizer.WatcherIntegration
 
             static bool DontWarpFilterFlowers(PlacedObject obj, bool origVal)
             {
-                if (!Plugin.RandomizerActive) return obj;
+                if (!Plugin.RandomizerActive) return origVal;
 
                 return obj.type != PlacedObject.Type.KarmaFlower;
             }
