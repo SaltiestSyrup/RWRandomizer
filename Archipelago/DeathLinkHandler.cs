@@ -112,7 +112,7 @@ namespace RainWorldRandomizer
                 Plugin.QueueNotify(new MessageText(
                     [deathMessage, RandoOptions.archipelagoDLGraceCounter.Value > 0 
                         ? $" ({RandoOptions.archipelagoDLGraceCounter.Value - _graceCounter - 1})" 
-                        : ""],
+                        : " "],
                     [Color.white, Color.red]));
                 _receiveDeathCooldown = 40; // 1 second
                 _deathPending = true;
@@ -126,16 +126,23 @@ namespace RainWorldRandomizer
 
         private static void OnPlayerDie(On.RainWorldGame.orig_GoToDeathScreen orig, RainWorldGame self)
         {
-            orig(self);
-            
             if (Active
                 && !_lastDeathWasLink
                 && _receiveDeathCooldown <= 0
                 && self.manager.upcomingProcess == null)
             {
                 Plugin.Log.LogInfo("Sending DeathLink packet...");
-                _service.SendDeathLink(new DeathLink(ArchipelagoConnection.playerName));
+                try
+                {
+                    _service.SendDeathLink(new DeathLink(ArchipelagoConnection.playerName));
+                }
+                catch (Exception e)
+                {
+                    Plugin.Log.LogError($"Failed to send DeathLink packet:\n{e}");
+                }
             }
+            
+            orig(self);
         }
 
         private static void OnRainWorldGameUpdate(On.RainWorldGame.orig_Update orig, RainWorldGame self)
